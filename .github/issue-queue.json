@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "enabled": true,
+  "types": [
+    "Bug",
+    "Feature",
+    "Documentation",
+    "Research",
+    "RFC",
+    "Debt"
+  ],
+  "type_definitions": {
+    "Bug": "Existing behavior violates an intended or documented contract.",
+    "Feature": "Adds or changes a user-facing capability.",
+    "Documentation": "Changes documentation without changing product behavior.",
+    "Research": "Gathers evidence to resolve an uncertainty or evaluate options.",
+    "RFC": "Proposes a concrete design or policy for decision.",
+    "Debt": "Improves internal structure or maintainability while preserving intended behavior."
+  },
+  "bot_login": "github-actions[bot]",
+  "model": "claude-haiku-5-5",
+  "hold_label": "status:blocked",
+  "limits": {
+    "max_targets": 3,
+    "max_open": 25,
+    "max_comments": 100,
+    "max_events": 100,
+    "max_input_chars": 150000,
+    "max_output_tokens": 4096,
+    "max_calls": 4,
+    "max_groups": 1,
+    "min_group_size": 3
+  },
+  "repository": "kentonium3/rrule-go",
+  "labels": {
+    "bug": "Wrong occurrences or unexpected behaviour",
+    "documentation": "README or doc comments",
+    "duplicate": "This issue or pull request already exists",
+    "enhancement": "New feature or request",
+    "good first issue": "Good for newcomers",
+    "help wanted": "Extra attention is needed",
+    "invalid": "This doesn't seem right",
+    "question": "Further information is requested",
+    "will not do": "Valid, but out of scope for this project",
+    "dependencies": "Pull requests that update a dependency file",
+    "github_actions": "Pull requests that update GitHub Actions code",
+    "security": "Panic, hang or resource exhaustion on accepted input",
+    "P0": "Crash, hang or security problem on accepted input",
+    "P1": "Wrong occurrences on a common rule",
+    "P2": "Wrong occurrences on an unusual rule, or a missing feature",
+    "area/iterator": "Occurrence generation (Next, All, Between)",
+    "area/parser": "RRULE string parsing and formatting",
+    "P3": "Nice to have",
+    "area/ci": "Workflows and tooling",
+    "area/dateutil-parity": "Differences from python-dateutil",
+    "area/rruleset": "RRuleSet, RDATE and EXDATE",
+    "status:accepted": "Confirmed; will be worked on",
+    "status:needs-info": "Waiting on the reporter",
+    "status:triage": "Not yet reviewed",
+    "status:blocked": "Waiting on something else",
+    "area/timezone": "Floating/UTC/TZID interpretation and DST gaps/folds",
+    "impact/incorrect-occurrences": "Missing, extra, duplicated, misplaced or misrepresented recurrence results"
+  },
+  "triage_label": "status:triage",
+  "classifier_labels": [
+    "dependencies",
+    "github_actions",
+    "security",
+    "area/iterator",
+    "area/parser",
+    "area/ci",
+    "area/dateutil-parity",
+    "area/rruleset",
+    "area/timezone",
+    "impact/incorrect-occurrences"
+  ],
+  "priority_labels": {
+    "P0": "Crash, hang or security problem on accepted input",
+    "P1": "Wrong occurrences on a common rule",
+    "P2": "Wrong occurrences on an unusual rule, or a missing feature",
+    "P3": "Nice to have"
+  }
+}
