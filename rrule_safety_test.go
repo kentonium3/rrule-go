@@ -26,7 +26,9 @@ func safetyOccurrences(t *testing.T, option ROption, want ...string) {
 			if path == "options" {
 				r, err = NewRRule(option)
 			} else {
-				r, err = StrToRRule(option.String())
+				// Code-built options may be a form RFC 5545 forbids; parse as
+				// v1.10.0 did and check the default against it.
+				r, err = parseBothModes(t, option.String())
 			}
 			if err != nil {
 				t.Fatal(err)

@@ -7,6 +7,76 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-07
+
+### Added
+
+- **`Parser` selects strict or lenient rule-text parsing.** The zero value,
+  `rrule.Parser{}`, parses exactly as the `StrTo…` functions do. `rrule.Parser{Lenient: true}`
+  accepts every rule that v1.10.0 accepted and evaluates it as v1.10.0 did, so
+  stored rules can still be loaded and migrated. Its methods `ROption`, `RRule`,
+  `RRuleSet` and `RRuleSetFromLines` mirror `StrToROptionInLocation`, `StrToRRule`,
+  `StrToRRuleSet` and `StrSliceToRRuleSetInLoc`
+  ([#15](https://github.com/kentonium3/rrule-go/issues/15)).
+- **`ErrNonConformingRule` identifies the newly rejected rule forms.** Test for it
+  with `errors.Is`. It is wrapped only by the checks that `Parser{Lenient: true}`
+  skips, and it names the first fault found; errors that v1.10.0 already returned
+  keep their text and do not wrap it
+  ([#15](https://github.com/kentonium3/rrule-go/issues/15)).
+
+### Changed
+
+- **Default parsing rejects rule text that RFC 5545 section 3.3.10 forbids.**
+  This breaks loading stored rules in these forms, which v1.10.0 accepted;
+  `rrule.Parser{Lenient: true}` is the migration path (see the
+  [migration guide](MIGRATION.md#v1110-parsing-rejects-non-conforming-rules)).
+  `StrToROption`, `StrToROptionInLocation`, `StrToRRule`, `StrToRRuleSet`,
+  `StrSliceToRRuleSet` and `StrSliceToRRuleSetInLoc` now reject:
+  - a value that breaks its part's grammar, such as a sign or more than two digits
+    on BYHOUR, BYMINUTE, BYSECOND or BYMONTH (`BYHOUR=+9`, `BYHOUR=009`),
+    too many digits on BYMONTHDAY, BYWEEKNO, BYYEARDAY or BYSETPOS
+    (`BYWEEKNO=005`), a zero or three-digit BYDAY number (`BYDAY=0MO`,
+    `BYDAY=001MO`), or a number in WKST (`WKST=1MO`);
+  - a rule part written twice (`FREQ=DAILY;FREQ=WEEKLY`), including an inline DTSTART;
+  - COUNT below 1 or written with a sign (`COUNT=0`, `COUNT=-1`, `COUNT=+3`);
+  - INTERVAL of 0 or written with a plus sign (`INTERVAL=0`, `INTERVAL=+2`);
+    a negative INTERVAL keeps its existing error;
+  - COUNT together with UNTIL (`COUNT=3;UNTIL=20270201T000000Z`);
+  - BYWEEKNO when FREQ is not YEARLY (`FREQ=MONTHLY;BYWEEKNO=2`);
+  - BYYEARDAY with FREQ=DAILY, WEEKLY or MONTHLY (`FREQ=MONTHLY;BYYEARDAY=10`);
+  - BYMONTHDAY with FREQ=WEEKLY (`FREQ=WEEKLY;BYMONTHDAY=5`);
+  - a numbered BYDAY when FREQ is not MONTHLY or YEARLY (`FREQ=DAILY;BYDAY=1MO`);
+  - a numbered BYDAY with FREQ=YEARLY and BYWEEKNO
+    (`FREQ=YEARLY;BYWEEKNO=2;BYDAY=1MO`);
+  - BYSETPOS without another BY rule part (`FREQ=MONTHLY;BYSETPOS=1`).
+
+  Each error names the part as written and what is allowed instead, ends with
+  `(RFC 5545 section 3.3.10)` and wraps `ErrNonConformingRule`, for example
+  `BYMONTHDAY=5 cannot be used with FREQ=WEEKLY; choose another frequency, or use
+  BYDAY to pick weekdays (RFC 5545 section 3.3.10)`. Leading zeros
+  (`COUNT=01`, `BYDAY=+01MO`) and FREQ in any position stay accepted. Rules
+  built with `NewRRule` and EXRULE lines are not checked; lowercase part names
+  were already rejected and still are
+  ([#15](https://github.com/kentonium3/rrule-go/issues/15)).
+
+### Fixed
+
+- **Rule-set parsing reports the failing RRULE line and its cause.** Before: a
+  bad RRULE line in `StrToRRuleSet` or `StrSliceToRRuleSet` could fail with
+  `NewRRule failed: <nil>`, and other failures used a `StrToROption failed:` prefix.
+  After: the error is `invalid RRULE line "<line>": <cause>` and wraps the cause,
+  so `errors.Unwrap` and `errors.Is` reach it. Lenient parsing reports the same
+  form. Update any code that matches these error strings
+  ([#25](https://github.com/kentonium3/rrule-go/issues/25)).
+- **The options-returning parse functions check value ranges.** Before:
+  `StrToROption("FREQ=YEARLY;BYMONTH=13")` succeeded and only `NewRRule` failed.
+  After: `StrToROption` and `StrToROptionInLocation` return `NewRRule`'s range
+  error (`bymonth must be between 1 and 12`) at parse time. These errors do not
+  wrap `ErrNonConformingRule`. BYSECOND=60 is accepted, as RFC 5545 allows a leap
+  second, although `NewRRule` still limits BYSECOND to 59. `Parser{Lenient: true}`
+  keeps v1.10.0's behavior
+  ([#15](https://github.com/kentonium3/rrule-go/issues/15)).
+
 ## [1.10.0] - 2026-12-07
 
 ### Added
@@ -136,7 +206,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...main
+[1.11.0]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/kentonium3/rrule-go/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/kentonium3/rrule-go/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/kentonium3/rrule-go/tree/v1.8.3

@@ -3,6 +3,7 @@
 package rrule
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -40,14 +41,22 @@ func TestRFCSetToString(t *testing.T) {
 
 func TestCompatibility(t *testing.T) {
 	str := "FREQ=WEEKLY;DTSTART=20120201T093000Z;INTERVAL=5;WKST=TU;COUNT=2;UNTIL=20130130T230000Z;BYSETPOS=2;BYMONTH=3;BYYEARDAY=95;BYWEEKNO=1;BYDAY=MO,+2FR;BYHOUR=9;BYMINUTE=30;BYSECOND=0;BYEASTER=-1"
-	r, _ := StrToRRule(str)
+	// The rule combines forms RFC 5545 forbids (COUNT with UNTIL, BYYEARDAY and
+	// BYWEEKNO with WEEKLY, a numbered BYDAY with WEEKLY). Default parsing
+	// rejects it; the lenient parser keeps v1.10.0's serialization, which this
+	// test pins.
+	if _, err := StrToRRule(str); !errors.Is(err, ErrNonConformingRule) {
+		t.Errorf("StrToRRule(%q) error = %v, want ErrNonConformingRule", str, err)
+	}
+	lenient := Parser{Lenient: true}
+	r, _ := lenient.RRule(str)
 	want := "DTSTART:20120201T093000Z\nRRULE:FREQ=WEEKLY;INTERVAL=5;WKST=TU;COUNT=2;UNTIL=20130130T230000Z;BYSETPOS=2;BYMONTH=3;BYYEARDAY=95;BYWEEKNO=1;BYDAY=MO,+2FR;BYHOUR=9;BYMINUTE=30;BYSECOND=0;BYEASTER=-1"
 	if s := r.String(); s != want {
-		t.Errorf("StrToRRule(%q).String() = %q, want %q", str, s, want)
+		t.Errorf("lenient RRule(%q).String() = %q, want %q", str, s, want)
 	}
-	r, _ = StrToRRule(want)
+	r, _ = lenient.RRule(want)
 	if s := r.String(); s != want {
-		t.Errorf("StrToRRule(%q).String() = %q, want %q", want, want, want)
+		t.Errorf("lenient RRule(%q).String() = %q, want %q", want, want, want)
 	}
 }
 

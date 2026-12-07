@@ -15,6 +15,46 @@ for deterministic results. The package name is `rrule`.
   See [set limitations](limitations.md#sets-and-text-parsing) before relying on
   multiple RRULE or EXRULE lines.
 
+## Parse rule text
+
+The `StrTo…` functions and the zero `rrule.Parser{}` parse strictly: they reject
+rule text that RFC 5545 section 3.3.10 forbids, such as BYMONTHDAY with
+FREQ=WEEKLY, COUNT=0 or a rule part written twice. The error says what to change
+and wraps `rrule.ErrNonConformingRule`:
+
+```go
+_, err := rrule.StrToRRule("DTSTART:20270101T000000Z\nRRULE:FREQ=WEEKLY;BYMONTHDAY=5")
+fmt.Println(err)
+// BYMONTHDAY=5 cannot be used with FREQ=WEEKLY; choose another frequency, or use BYDAY to pick weekdays (RFC 5545 section 3.3.10)
+fmt.Println(errors.Is(err, rrule.ErrNonConformingRule))
+// true
+```
+
+`rrule.Parser{Lenient: true}` accepts every rule v1.10.0 accepted and evaluates it
+as v1.10.0 did. Use it to load stored rules that were written before v1.11.0, and
+fall back to it only when the strict error is `ErrNonConformingRule`:
+
+```go
+r, err := rrule.StrToRRule(stored)
+if errors.Is(err, rrule.ErrNonConformingRule) {
+	r, err = rrule.Parser{Lenient: true}.RRule(stored)
+}
+```
+
+The lenient parse can still fail: the sentinel names only the first fault, and the
+text may have another one. `Parser` has the methods `ROption`, `RRule`, `RRuleSet`
+and `RRuleSetFromLines`, matching `StrToROptionInLocation`, `StrToRRule`,
+`StrToRRuleSet` and `StrSliceToRRuleSetInLoc`. A `Parser` holds no state and is safe
+for concurrent use. `StrToROption` and `StrToROptionInLocation` also report value
+range errors such as `bymonth must be between 1 and 12`, which do not wrap the
+sentinel; see [MIGRATION.md](../MIGRATION.md#callers-of-the-options-functions-fall-back-on-any-error).
+
+In a rule set, a failing RRULE line is reported as
+`invalid RRULE line "<line>": <cause>`, wrapping the cause, so `errors.Is` works
+through it.
+
+## Handle errors
+
 Handle construction and parsing errors. The inherited demonstrations below omit
 some checks to keep the operations visible; application code should check them.
 For a complete example with error handling, see the [timezone guide](timezones.md#an-explicit-parsed-gap-anchor-is-different).
