@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: October 25, 2026
+Last updated: December 7, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also intend to add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil), where they solve practical problems for Go applications.
 
@@ -12,7 +12,7 @@ We distinguish three kinds of capability:
 
 | Category | Meaning | Examples |
 | --- | --- | --- |
-| RFC behavior | Parsing and evaluating the recurrence features we support according to RFC 5545. | Skipping nonexistent generated local times; applying the required DTSTART/UNTIL value types. |
+| RFC behavior | Parsing and evaluating the recurrence features we support according to RFC 5545. | Interpreting a nonexistent generated local time with the offset before the gap; applying the required DTSTART/UNTIL value types; rejecting rule forms the RFC forbids. |
 | Scheduling extensions and conveniences | Useful application APIs that go beyond the standard or make it easier to use. They are documented separately from RFC behavior. | Combining independent schedules, retrieving the next N occurrences, optional caching. |
 | Broader date/time utilities | Functionality outside recurrence evaluation. Each addition needs its own justification and package boundary. | Calendar arithmetic resembling dateutil's `relativedelta`. |
 
@@ -20,37 +20,28 @@ The RFC is authoritative for standard behavior. Dateutil supplies useful designs
 
 The project already supports all seven recurrence frequencies, the principal BY selectors, numbered weekdays, explicit inclusion and exclusion dates, lazy iteration, and Before/After/Between queries. The goal is to strengthen and extend that foundation, rather than port all of dateutil at once.
 
-## Priority 1 — Complete the current correctness work
+## Priority 1 — Parser conformance
 
-**Direction: planned and well defined. Correctness takes precedence over feature expansion.**
+**Direction: planned for v1.11.0. Correctness takes precedence over feature expansion.**
 
-The immediate focus is the handling of civil times and recurrence value types, tracked in public issues [#5](https://github.com/kentonium3/rrule-go/issues/5) and [#6](https://github.com/kentonium3/rrule-go/issues/6).
+The parser accepts several rule forms that RFC 5545 §3.3.10 forbids, tracked in [#15](https://github.com/kentonium3/rrule-go/issues/15). Some are contradictory: `FREQ=DAILY;FREQ=WEEKLY` silently runs as a weekly rule, and COUNT and UNTIL are both kept. Others ask for combinations the RFC leaves undefined, such as BYWEEKNO in a MONTHLY rule.
 
-### Daylight-saving transitions and civil-time schedules
+- Reject the forbidden forms by default, with an error that names the rule part and the reason.
+- Provide an explicit lenient option, so applications that store rules can still load existing data and migrate it. Which forms the lenient option still rejects will be settled in design.
+- Report the cause of every parse error, including errors raised while parsing a rule set.
+- List every newly rejected form in the release notes, with migration guidance.
 
-- Skip generated local times that do not exist, before applying COUNT and BYSETPOS.
-- Resolve ambiguous parsed local times to their first occurrence, as required by the RFC.
-- Preserve wall-clock selector meanings through transitions, including half-hour changes.
-- Distinguish explicit DTSTART interpretation from the treatment of generated candidates. Preserve the intended recurrence cadence when a parsed DTSTART lies in a gap.
-- Keep iteration, queries, and sets consistent, with ordered results and no duplicate instants caused by transition handling.
-
-### DTSTART and UNTIL forms
-
-- Preserve floating DATE-TIME and DATE forms through parsing and serialization.
-- Reject the specified forbidden DTSTART/UNTIL combinations with useful errors.
-- Keep conformant TZID DTSTART plus UTC UNTIL working.
-- Validate the relevant forms independently of input order, including shared DTSTART handling in sets.
-- Preserve documented constructor and fragment conventions, and describe their boundaries clearly.
-
-These changes intentionally alter some previously accepted inputs and transition-day results. Release notes must identify those changes and explain migration. Existing contributor fixes, including duplicate time-selector handling, remain part of the compatibility baseline.
-
-**Compatibility note:** the planned v1.9.0 time-form implementation adds unexported metadata to `ROption`. Exported signatures and keyed literals remain available, but external positional `ROption` literals must migrate to keyed literals. For example:
-
-```go
-rrule.ROption{Freq: rrule.DAILY, Count: 3}
-```
+This intentionally rejects input that earlier releases accepted. The lenient option adds an exported identifier, so the work ships as a minor release.
 
 Completion means regression evidence for the corrected behavior, compatibility comparisons outside intentional corrections, minimum-Go validation, and independent review. New conveniences should not delay shipping these corrections.
+
+### Released correctness work
+
+- **v1.8.3:** panics and a hang on accepted rules, and long scans with UTC UNTIL.
+- **v1.9.0** ([#5](https://github.com/kentonium3/rrule-go/issues/5), [#6](https://github.com/kentonium3/rrule-go/issues/6), [#7](https://github.com/kentonium3/rrule-go/issues/7)): sub-daily rules across daylight-saving changes, first-occurrence resolution of repeated local times, preserved and validated DTSTART/UNTIL forms, and repeated BY values. It also changed the module path and requires keyed `ROption` literals; see [MIGRATION.md](MIGRATION.md).
+- **v1.10.0** ([#14](https://github.com/kentonium3/rrule-go/issues/14)): a generated local time inside a spring-forward gap is interpreted with the offset before the gap and counted, as [Erratum 4271](https://www.rfc-editor.org/errata/eid4271) requires. This reverses v1.9.0, which skipped such times.
+
+The [changelog](CHANGELOG.md) has the details of each release.
 
 ## Priority 2 — Improve interoperability and everyday APIs
 
@@ -133,8 +124,7 @@ Go already provides location loading, fixed offsets, and optional [embedded time
 
 | Milestone | Intended role |
 | --- | --- |
-| [1.8.4](https://github.com/kentonium3/rrule-go/milestone/1) | Selected backward-compatible maintenance fixes. A patch release is not a bucket for every planned behavior or API change. |
-| [1.9.0](https://github.com/kentonium3/rrule-go/milestone/2) | The current recurrence-correctness release, including documented time-form and compatibility changes. Priority 2 work should not hold up its release. |
+| [1.11.0](https://github.com/kentonium3/rrule-go/milestone/4) | Parser conformance ([#15](https://github.com/kentonium3/rrule-go/issues/15)): reject forbidden rule forms by default, with a lenient option. Priority 2 work should not hold up its release. |
 | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3) | A tentative planning bucket for substantial API evolution and selected extensions. Its scope will be refined through feedback and design; it does not promise all exploratory items. |
 
 Priority 2 additions can follow in appropriate minor releases. Further 1.x patch and minor milestones will be created when their scope is known. Additive functions do not automatically require a major version; a major release should communicate a deliberate compatibility boundary. See [Go module versioning guidance](https://go.dev/doc/modules/version-numbers).
