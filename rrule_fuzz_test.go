@@ -98,7 +98,9 @@ func fuzzIteratePaths(t *testing.T, option ROption, requireFirst bool) {
 			if path == "options" {
 				rule, err = NewRRule(option)
 			} else {
-				rule, err = StrToRRule(option.String())
+				// Code-built options may be a form RFC 5545 forbids; parse as
+				// v1.10.0 did and check the default against it.
+				rule, err = parseBothModes(t, option.String())
 			}
 			if err != nil {
 				if requireFirst {
@@ -303,7 +305,7 @@ func FuzzIterateZoned(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		input := fuzzZonedRule(t, data)
 		began := time.Now()
-		r, err := StrToRRule(input)
+		r, err := parseBothModes(t, input)
 		if err != nil {
 			t.Fatalf("%q: %v", input, err)
 		}

@@ -74,7 +74,9 @@ func oracleResolve(wall int64, loc *time.Location) time.Time {
 
 func oracleFromString(t *testing.T, input string) oracleRule {
 	t.Helper()
-	o, err := StrToROption(input)
+	// The oracle reads the rule exactly as the iterator under test was built:
+	// leniently, because fuzzed rules may be forms RFC 5545 forbids.
+	o, err := Parser{Lenient: true}.ROption(input, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}

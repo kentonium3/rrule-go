@@ -1,4 +1,87 @@
-# Migrating to the new module path
+# Migration guide
+
+This guide covers releases that need action from consumers, newest first:
+[v1.11.0 parsing changes](#v1110-parsing-rejects-non-conforming-rules) and the
+[v1.9.0 module path change](#v190-the-module-path-changes).
+
+## v1.11.0: parsing rejects non-conforming rules
+
+Version v1.11.0 rejects rule text that RFC 5545 section 3.3.10 forbids and that
+v1.10.0 accepted, such as `FREQ=WEEKLY;BYMONTHDAY=5`, `COUNT=0` or a rule part
+written twice. The [changelog](CHANGELOG.md#unreleased) lists every rejected form.
+
+### Who is affected
+
+Applications that parse rule text they did not just write themselves: rules
+stored in a database, received from other calendar software, or entered by users.
+The `StrToROption`, `StrToROptionInLocation`, `StrToRRule`, `StrToRRuleSet`,
+`StrSliceToRRuleSet` and `StrSliceToRRuleSetInLoc` functions all apply the new
+checks. Rules built in code with `NewRRule` are not affected; nor is text that
+default parsing still accepts, which parses and evaluates exactly as before.
+
+### Fall back to lenient parsing for stored rules
+
+`rrule.Parser{Lenient: true}` accepts every rule v1.10.0 accepted and evaluates it
+as v1.10.0 did. Parse strictly first, and fall back when the error is
+`ErrNonConformingRule`, so you can find and fix the stored rules that need it:
+
+```go
+r, err := rrule.StrToRRule(stored)
+if errors.Is(err, rrule.ErrNonConformingRule) {
+	r, err = rrule.Parser{Lenient: true}.RRule(stored) // same result as v1.10.0
+	needsMigration = err == nil
+}
+if err != nil {
+	// The text has a fault v1.10.0 also rejected, or another fault besides.
+}
+```
+
+The same pattern works for rule sets with `Parser{Lenient: true}.RRuleSet` and
+`RRuleSetFromLines`. The error message says what to change, for example
+`BYMONTHDAY=5 cannot be used with FREQ=WEEKLY; choose another frequency, or use
+BYDAY to pick weekdays (RFC 5545 section 3.3.10)`.
+
+Handle an error from the lenient parse too. `ErrNonConformingRule` names only
+the first fault found; the same text can have another fault that v1.10.0 also
+rejected, such as a later invalid RDATE line in a set, or `BYSECOND=60`, which
+`NewRRule` limits to 59. In that case the lenient parse fails as well.
+
+### Callers of the options functions: fall back on any error
+
+`StrToROption` and `StrToROptionInLocation` now also check value ranges, which
+v1.10.0 left to `NewRRule`. A stored text such as `FREQ=YEARLY;BYMONTH=13`, which
+v1.10.0 parsed into options, now fails with `bymonth must be between 1 and 12`.
+That error keeps `NewRRule`'s text and does **not** wrap `ErrNonConformingRule`.
+If you must load every stored options text, fall back on any error:
+
+```go
+opt, err := rrule.StrToROption(stored)
+if err != nil {
+	opt, err = rrule.Parser{Lenient: true}.ROption(stored, time.UTC)
+}
+```
+
+Such a rule could never be built into an `RRule`: `NewRRule` rejects it in both
+versions.
+
+### Rewriting stored rules
+
+After a rule has been loaded, correct the stored text to a conforming form; the
+error message suggests what to write. Do not assume that `String()` on a leniently
+parsed rule produces conforming text: it can repeat the forbidden combination,
+for example `FREQ=WEEKLY;BYMONTHDAY=5`. For rules that default parsing accepts,
+`String()` gives text that default parsing accepts again.
+
+### Error text changes for rule sets
+
+A failing RRULE line in a rule set now returns
+`invalid RRULE line "<line>": <cause>` and wraps the cause, in both modes. The
+previous `StrToROption failed:` and `NewRRule failed:` prefixes are gone. Code
+that matched those strings should use `errors.Is` or `errors.Unwrap` instead.
+
+<a id="migrating-to-the-new-module-path"></a>
+
+## v1.9.0: the module path changes
 
 Version v1.9.0 changes the module from `github.com/teambition/rrule-go` to
 `github.com/kentonium3/rrule-go`. The package name remains `rrule`. The steps below

@@ -287,39 +287,37 @@ func uniqueInts(values []int) []int {
 // as going outside these bounds trivially will never have any dates. This can catch
 // obvious user error.
 func validateBounds(arg ROption) error {
-	bounds := []struct {
-		field     []int
-		param     string
-		bound     []int
-		plusMinus bool // If the bound also applies for -x to -y.
-	}{
-		{arg.Bysecond, "bysecond", []int{0, 59}, false},
-		{arg.Byminute, "byminute", []int{0, 59}, false},
-		{arg.Byhour, "byhour", []int{0, 23}, false},
-		{arg.Bymonthday, "bymonthday", []int{1, 31}, true},
-		{arg.Byyearday, "byyearday", []int{1, 366}, true},
-		{arg.Byweekno, "byweekno", []int{1, 53}, true},
-		{arg.Bymonth, "bymonth", []int{1, 12}, false},
-		{arg.Bysetpos, "bysetpos", []int{1, 366}, true},
-	}
+	return validateRanges(arg, 59)
+}
 
-	checkBounds := func(param string, value int, bounds []int, plusMinus bool) error {
-		if !(value >= bounds[0] && value <= bounds[1]) && (!plusMinus || !(value <= -bounds[0] && value >= -bounds[1])) {
-			plusMinusBounds := ""
-			if plusMinus {
-				plusMinusBounds = fmt.Sprintf(" or %d and %d", -bounds[0], -bounds[1])
-			}
-			return fmt.Errorf("%s must be between %d and %d%s", param, bounds[0], bounds[1], plusMinusBounds)
-		}
-		return nil
+// validateRanges is validateBounds with the largest BYSECOND value as a
+// parameter: NewRRule allows 59; the text parser allows RFC 5545's 60.
+func validateRanges(arg ROption, maxSecond int) error {
+	// The messages keep v1.10.0's text. BYSECOND reports "0 and 59" even where
+	// the text parser accepts the leap second 60, as earlier versions did.
+	if err := checkRange(arg.Bysecond, "bysecond", 0, maxSecond, 59, false); err != nil {
+		return err
 	}
-
-	for _, b := range bounds {
-		for _, value := range b.field {
-			if err := checkBounds(b.param, value, b.bound, b.plusMinus); err != nil {
-				return err
-			}
-		}
+	if err := checkRange(arg.Byminute, "byminute", 0, 59, 59, false); err != nil {
+		return err
+	}
+	if err := checkRange(arg.Byhour, "byhour", 0, 23, 23, false); err != nil {
+		return err
+	}
+	if err := checkRange(arg.Bymonthday, "bymonthday", 1, 31, 31, true); err != nil {
+		return err
+	}
+	if err := checkRange(arg.Byyearday, "byyearday", 1, 366, 366, true); err != nil {
+		return err
+	}
+	if err := checkRange(arg.Byweekno, "byweekno", 1, 53, 53, true); err != nil {
+		return err
+	}
+	if err := checkRange(arg.Bymonth, "bymonth", 1, 12, 12, false); err != nil {
+		return err
+	}
+	if err := checkRange(arg.Bysetpos, "bysetpos", 1, 366, 366, true); err != nil {
+		return err
 	}
 
 	// Days can optionally specify weeks, like BYDAY=+2MO for the 2nd Monday
@@ -334,6 +332,21 @@ func validateBounds(arg ROption) error {
 		return errors.New("interval must be greater than 0")
 	}
 
+	return nil
+}
+
+// checkRange reports the first value outside lo..hi (or -lo..-hi when
+// plusMinus), naming lo..shownHi in the message.
+func checkRange(values []int, param string, lo, hi, shownHi int, plusMinus bool) error {
+	for _, v := range values {
+		if (v >= lo && v <= hi) || (plusMinus && v <= -lo && v >= -hi) {
+			continue
+		}
+		if plusMinus {
+			return fmt.Errorf("%s must be between %d and %d or %d and %d", param, lo, shownHi, -lo, -shownHi)
+		}
+		return fmt.Errorf("%s must be between %d and %d", param, lo, shownHi)
+	}
 	return nil
 }
 

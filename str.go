@@ -165,21 +165,25 @@ func (option *ROption) RRuleString() string {
 	return strings.Join(result, ";")
 }
 
-// StrToROption converts string to ROption.
+// StrToROption converts string to ROption. It rejects rule forms RFC 5545
+// forbids; Parser{Lenient: true} accepts what v1.10.0 accepted.
 func StrToROption(rfcString string) (*ROption, error) {
 	return StrToROptionInLocation(rfcString, time.UTC)
 }
 
 // StrToROptionInLocation is same as StrToROption but in case local
 // time is supplied as date-time/date field (ex. UNTIL), it is parsed
-// as a time in a given location (time zone)
+// as a time in a given location (time zone). It rejects rule forms RFC 5545
+// forbids; Parser{Lenient: true} accepts what v1.10.0 accepted.
 func StrToROptionInLocation(rfcString string, loc *time.Location) (*ROption, error) {
-	return strToROption(rfcString, loc, nil)
+	return Parser{}.ROption(rfcString, loc)
 }
 
 // strToROption receives a shared lexical start when parsing a set. Collect both
 // time parts before validating: inline and separate DTSTART order is immaterial.
-func strToROption(rfcString string, loc *time.Location, shared *parsedTime) (*ROption, error) {
+// Unless lenient, it also applies RFC 5545's value ranges and the conformance
+// checks (checkConformance), after every check v1.10.0 made.
+func strToROption(rfcString string, loc *time.Location, shared *parsedTime, lenient bool) (*ROption, error) {
 	lines := strings.Split(strings.TrimSpace(rfcString), "\n")
 	var rruleStr, dtstartStr string
 	switch len(lines) {
@@ -236,6 +240,10 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime) (*RO
 		shared = start
 	}
 	rruleStr = strings.TrimPrefix(rruleStr, "RRULE:")
+	// parts is only collected for checkConformance, which does not keep it;
+	// a rule has at most 16 distinct parts, so the buffer usually suffices.
+	var partsBuf [16]rulePart
+	parts := partsBuf[:0]
 	for _, attr := range strings.Split(rruleStr, ";") {
 		keyValue := strings.Split(attr, "=")
 		if len(keyValue) != 2 {
@@ -244,6 +252,9 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime) (*RO
 		key, value := keyValue[0], keyValue[1]
 		if len(value) == 0 {
 			return nil, errors.New(key + " option has no value")
+		}
+		if !lenient {
+			parts = append(parts, rulePart{key, value})
 		}
 		var e error
 		switch key {
@@ -314,6 +325,15 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime) (*RO
 			}
 		}
 	}
+	if !lenient {
+		// RFC 5545 allows a leap second (BYSECOND=60), which NewRRule rejects.
+		if err := validateRanges(result, 60); err != nil {
+			return nil, err
+		}
+		if err := checkConformance(parts, result.Freq); err != nil {
+			return nil, err
+		}
+	}
 	result.setParsedStart(start)
 	result.setParsedUntil(until)
 	return &result, nil
@@ -339,7 +359,8 @@ func (set *Set) String() string {
 	return strings.Join(res, "\n")
 }
 
-// StrToRRule converts string to RRule
+// StrToRRule converts string to RRule. It rejects rule forms RFC 5545
+// forbids; Parser{Lenient: true} accepts what v1.10.0 accepted.
 func StrToRRule(rfcString string) (*RRule, error) {
 	option, e := StrToROption(rfcString)
 	if e != nil {
@@ -348,26 +369,28 @@ func StrToRRule(rfcString string) (*RRule, error) {
 	return NewRRule(*option)
 }
 
-// StrToRRuleSet converts string to RRuleSet
+// StrToRRuleSet converts string to RRuleSet. It rejects rule forms RFC 5545
+// forbids; Parser{Lenient: true} accepts what v1.10.0 accepted.
 func StrToRRuleSet(s string) (*Set, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil, errors.New("empty string")
-	}
-	ss := strings.Split(s, "\n")
-	return StrSliceToRRuleSet(ss)
+	return Parser{}.RRuleSet(s)
 }
 
 // StrSliceToRRuleSet converts given str slice to RRuleSet
 // In case there is a time met in any rule without specified time zone, when
-// it is parsed in UTC (see StrSliceToRRuleSetInLoc)
+// it is parsed in UTC (see StrSliceToRRuleSetInLoc). It rejects rule forms
+// RFC 5545 forbids; Parser{Lenient: true} accepts what v1.10.0 accepted.
 func StrSliceToRRuleSet(ss []string) (*Set, error) {
 	return StrSliceToRRuleSetInLoc(ss, time.UTC)
 }
 
 // StrSliceToRRuleSetInLoc is same as StrSliceToRRuleSet, but by default parses local times
-// in specified default location
+// in specified default location. It rejects rule forms RFC 5545 forbids;
+// Parser{Lenient: true} accepts what v1.10.0 accepted.
 func StrSliceToRRuleSetInLoc(ss []string, defaultLoc *time.Location) (*Set, error) {
+	return Parser{}.RRuleSetFromLines(ss, defaultLoc)
+}
+
+func strSliceToRRuleSet(ss []string, defaultLoc *time.Location, lenient bool) (*Set, error) {
 	if len(ss) == 0 {
 		return &Set{}, nil
 	}
@@ -400,13 +423,13 @@ func StrSliceToRRuleSetInLoc(ss []string, defaultLoc *time.Location) (*Set, erro
 
 		switch name {
 		case "RRULE":
-			rOpt, err := strToROption(rule, defaultLoc, sharedStart)
+			rOpt, err := strToROption(rule, defaultLoc, sharedStart, lenient)
 			if err != nil {
-				return nil, fmt.Errorf("StrToROption failed: %v", err)
+				return nil, fmt.Errorf("invalid RRULE line %q: %w", line, err)
 			}
 			r, err := NewRRule(*rOpt)
 			if err != nil {
-				return nil, fmt.Errorf("NewRRule failed: %v", r)
+				return nil, fmt.Errorf("invalid RRULE line %q: %w", line, err)
 			}
 
 			set.RRule(r)
@@ -420,7 +443,8 @@ func StrSliceToRRuleSetInLoc(ss []string, defaultLoc *time.Location) (*Set, erro
 					parts = append(parts, attr)
 				}
 			}
-			if _, err := strToROption(strings.Join(parts, ";"), defaultLoc, sharedStart); err != nil {
+			// EXRULE parsing is always lenient: its validation is unchanged.
+			if _, err := strToROption(strings.Join(parts, ";"), defaultLoc, sharedStart, true); err != nil {
 				return nil, fmt.Errorf("EXRULE: %v", err)
 			}
 		case "RDATE", "EXDATE":
@@ -609,4 +633,265 @@ func parseTZID(s string) (*time.Location, error) {
 		return nil, fmt.Errorf("bad TZID parameter format")
 	}
 	return time.LoadLocation(s[len("TZID="):])
+}
+
+// rulePart is one NAME=value part of an RRULE as written.
+type rulePart struct{ name, value string }
+
+func nonConforming(format string, args ...interface{}) error {
+	return &conformanceError{msg: fmt.Sprintf(format, args...)}
+}
+
+// Rule part slots for checkConformance.
+const (
+	partFreq = iota
+	partUntil
+	partCount
+	partInterval
+	partBysecond
+	partByminute
+	partByhour
+	partByday
+	partBymonthday
+	partByyearday
+	partByweekno
+	partBymonth
+	partBysetpos
+	partWkst
+	partDtstart
+	partByeaster
+	numParts
+)
+
+func partIndex(name string) int {
+	switch name {
+	case "FREQ":
+		return partFreq
+	case "UNTIL":
+		return partUntil
+	case "COUNT":
+		return partCount
+	case "INTERVAL":
+		return partInterval
+	case "BYSECOND":
+		return partBysecond
+	case "BYMINUTE":
+		return partByminute
+	case "BYHOUR":
+		return partByhour
+	case "BYDAY":
+		return partByday
+	case "BYMONTHDAY":
+		return partBymonthday
+	case "BYYEARDAY":
+		return partByyearday
+	case "BYWEEKNO":
+		return partByweekno
+	case "BYMONTH":
+		return partBymonth
+	case "BYSETPOS":
+		return partBysetpos
+	case "WKST":
+		return partWkst
+	case "DTSTART":
+		return partDtstart
+	case "BYEASTER":
+		return partByeaster
+	}
+	return -1
+}
+
+// checkConformance reports the first rule form RFC 5545 section 3.3.10 forbids
+// that the parse above accepted. The order is fixed: a repeated part; a value
+// that breaks the part's grammar; COUNT and INTERVAL values; COUNT with UNTIL;
+// the FREQ and BY combinations in the RFC's order; BYSETPOS on its own.
+// BYHOUR, BYMINUTE and BYSECOND with a DATE DTSTART are not rejected: the RFC
+// says such parts are to be ignored, and v1.10.0 behaviour is kept.
+func checkConformance(parts []rulePart, freq Frequency) error {
+	var values [numParts]string
+	var seen uint32
+	for _, p := range parts {
+		i := partIndex(p.name)
+		if i < 0 {
+			continue
+		}
+		if seen&(1<<i) != 0 {
+			return nonConforming("%s appears more than once (%s=%s, then %s=%s); each rule part may appear only once",
+				p.name, p.name, values[i], p.name, p.value)
+		}
+		seen |= 1 << i
+		values[i] = p.value
+	}
+	first := func(i int) (string, bool) { return values[i], seen&(1<<i) != 0 }
+	for _, p := range parts {
+		if err := checkValueGrammar(p); err != nil {
+			return err
+		}
+	}
+	if v, ok := first(partCount); ok && (!allDigits(v) || freeOfNonZero(v)) {
+		return nonConforming("COUNT=%s is not allowed; COUNT must be a whole number of 1 or more, because DTSTART counts as the first occurrence", v)
+	}
+	if v, ok := first(partInterval); ok && (!allDigits(v) || freeOfNonZero(v)) {
+		return nonConforming("INTERVAL=%s is not allowed; INTERVAL must be a whole number of 1 or more", v)
+	}
+	if c, ok := first(partCount); ok {
+		if u, ok := first(partUntil); ok {
+			return nonConforming("COUNT=%s and UNTIL=%s cannot both be used; end the rule either after a number of occurrences (COUNT) or at a time (UNTIL)", c, u)
+		}
+	}
+	freqValue, _ := first(partFreq)
+	if v, ok := first(partByweekno); ok && freq != YEARLY {
+		return nonConforming("BYWEEKNO=%s cannot be used with %s; BYWEEKNO only works with FREQ=YEARLY", v, "FREQ="+freqValue)
+	}
+	if v, ok := first(partByyearday); ok && (freq == DAILY || freq == WEEKLY || freq == MONTHLY) {
+		return nonConforming("BYYEARDAY=%s cannot be used with %s; use it with FREQ=YEARLY, HOURLY, MINUTELY or SECONDLY", v, "FREQ="+freqValue)
+	}
+	if v, ok := first(partBymonthday); ok && freq == WEEKLY {
+		return nonConforming("BYMONTHDAY=%s cannot be used with %s; choose another frequency, or use BYDAY to pick weekdays", v, "FREQ="+freqValue)
+	}
+	if v, ok := first(partByday); ok {
+		if item := firstNumberedWeekday(v); item != "" {
+			day := item[len(item)-2:]
+			if freq != MONTHLY && freq != YEARLY {
+				return nonConforming("BYDAY=%s uses a numbered weekday (%s), which needs FREQ=MONTHLY or FREQ=YEARLY; with %s write the weekday without a number (%s)", v, item, "FREQ="+freqValue, day)
+			}
+			if _, weekno := first(partByweekno); weekno && freq == YEARLY {
+				return nonConforming("BYDAY=%s uses a numbered weekday (%s), which cannot be combined with BYWEEKNO; write the weekday without a number (%s)", v, item, day)
+			}
+		}
+	}
+	if v, ok := first(partBysetpos); ok {
+		other := false
+		const byParts = 1<<partBymonth | 1<<partByweekno | 1<<partByyearday | 1<<partBymonthday |
+			1<<partByday | 1<<partByhour | 1<<partByminute | 1<<partBysecond | 1<<partByeaster
+		other = seen&byParts != 0
+		if !other {
+			return nonConforming("BYSETPOS=%s needs another BY rule part, such as BYDAY or BYMONTHDAY, to choose from", v)
+		}
+	}
+	return nil
+}
+
+// numberGrammar is the RFC 5545 section 3.3.10 production of a numeric BY
+// part: whether a sign is allowed, the most digits, and the guidance a
+// rejection gives.
+type numberSyntax struct {
+	signed    bool
+	maxDigits int
+	guidance  string
+}
+
+func numberGrammar(name string) (numberSyntax, bool) {
+	switch name {
+	case "BYSECOND":
+		return numberSyntax{false, 2, "write a number from 0 to 60 without a sign, using one or two digits"}, true
+	case "BYMINUTE":
+		return numberSyntax{false, 2, "write a number from 0 to 59 without a sign, using one or two digits"}, true
+	case "BYHOUR":
+		return numberSyntax{false, 2, "write a number from 0 to 23 without a sign, using one or two digits"}, true
+	case "BYMONTH":
+		return numberSyntax{false, 2, "write a number from 1 to 12 without a sign, using one or two digits"}, true
+	case "BYMONTHDAY":
+		return numberSyntax{true, 2, "write a number from 1 to 31 or -1 to -31, using one or two digits"}, true
+	case "BYWEEKNO":
+		return numberSyntax{true, 2, "write a number from 1 to 53 or -1 to -53, using one or two digits"}, true
+	case "BYYEARDAY":
+		return numberSyntax{true, 3, "write a number from 1 to 366 or -1 to -366, using one to three digits"}, true
+	case "BYSETPOS":
+		return numberSyntax{true, 3, "write a number from 1 to 366 or -1 to -366, using one to three digits"}, true
+	}
+	return numberSyntax{}, false
+}
+
+func checkValueGrammar(p rulePart) error {
+	if g, ok := numberGrammar(p.name); ok {
+		for rest := p.value; ; {
+			item, more := nextItem(&rest)
+			if !numberMatches(item, g.signed, g.maxDigits) {
+				return nonConforming("%s=%s is not a valid %s value%s; %s", p.name, p.value, p.name, itemNote(p.value, item), g.guidance)
+			}
+			if !more {
+				return nil
+			}
+		}
+	}
+	switch p.name {
+	case "BYDAY":
+		for rest := p.value; ; {
+			item, more := nextItem(&rest)
+			n := item[:len(item)-2] // strToWeekday accepted it: it ends in a weekday
+			if n != "" && (!numberMatches(n, true, 2) || freeOfNonZero(n)) {
+				return nonConforming("BYDAY=%s is not a valid weekday (%s); a weekday number must be 1 to 53 or -1 to -53, using one or two digits, or omitted", p.value, item)
+			}
+			if !more {
+				break
+			}
+		}
+	case "WKST":
+		if len(p.value) != 2 {
+			return nonConforming("WKST=%s is not a valid WKST value; WKST takes a weekday without a number, such as MO", p.value)
+		}
+	}
+	return nil
+}
+
+// nextItem returns the next comma-separated item of *rest and advances it;
+// more reports whether another item follows.
+func nextItem(rest *string) (item string, more bool) {
+	if i := strings.IndexByte(*rest, ','); i >= 0 {
+		item, *rest = (*rest)[:i], (*rest)[i+1:]
+		return item, true
+	}
+	return *rest, false
+}
+
+func itemNote(value, item string) string {
+	if len(item) == len(value) {
+		return ""
+	}
+	return " (" + item + ")"
+}
+
+// numberMatches reports whether s is an optional sign (when signed) followed
+// by one to maxDigits ASCII digits.
+func numberMatches(s string, signed bool, maxDigits int) bool {
+	if signed && s != "" && (s[0] == '+' || s[0] == '-') {
+		s = s[1:]
+	}
+	return s != "" && len(s) <= maxDigits && allDigits(s)
+}
+
+func allDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// freeOfNonZero reports whether a number as written has no digit other than 0.
+func freeOfNonZero(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '1' && s[i] <= '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// firstNumberedWeekday returns the first BYDAY item with a number, as written.
+func firstNumberedWeekday(value string) string {
+	for rest := value; ; {
+		item, more := nextItem(&rest)
+		if len(item) > 2 {
+			return item
+		}
+		if !more {
+			return ""
+		}
+	}
 }

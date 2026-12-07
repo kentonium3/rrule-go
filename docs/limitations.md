@@ -8,7 +8,10 @@ date/time behavior.
 ## Representation and compatibility
 
 - Recurrence calculations use second precision; sub-second components are
-  truncated. BYSECOND accepts 0–59, not leap-second value 60.
+  truncated. `NewRRule` accepts BYSECOND 0–59, not leap-second value 60, although
+  RFC 5545 allows 60. The text parser accepts `BYSECOND=60`, so
+  `StrToROption("FREQ=MINUTELY;BYSECOND=60")` succeeds, but building an `RRule`
+  from it fails.
 - Calendar iteration is bounded by year 9999. When UNTIL is omitted, the effective
   default is DTSTART plus the largest Go `time.Duration`, approximately 290 years.
   Use an explicit DTSTART and an appropriate COUNT or UNTIL for predictable work.
@@ -36,6 +39,21 @@ Duplicate instants are removed and EXDATE wins over an inclusion. Multiple parse
 RRULE lines retain their historical last-wins behavior. EXRULE is ignored for
 evaluation, although its date/time parts are checked during parsing. Do not use
 it as an exclusion-rule implementation.
+
+Rule conformance checks (RFC 5545 section 3.3.10) apply only to parsed text:
+
+- `ROption` values built in code are not checked for forbidden combinations such
+  as BYMONTHDAY with FREQ=WEEKLY. In a struct, zero means "not set", so
+  `Interval: 0` and `Count: 0` cannot be told apart from forbidden input;
+  `NewRRule` keeps its v1.10.0 behavior. `String()` on such a rule can produce
+  text that default parsing rejects.
+- EXRULE lines are parsed leniently, as before, because EXRULE is ignored for
+  evaluation.
+- Rule part names must be uppercase; `freq=daily` is rejected with
+  `unknown RRULE property: freq`, unchanged from earlier versions.
+- RFC 5545 says BYHOUR, BYMINUTE and BYSECOND must be ignored when DTSTART is a
+  DATE value. This package honours them, as v1.10.0 did: with
+  `DTSTART;VALUE=DATE:20270101` and `BYHOUR=9`, occurrences fall at 09:00 UTC.
 
 RDATE and EXDATE parsing accepts DATE and DATE-TIME values. DATE inputs become
 midnight instants in the applicable parsing location; do not assume their DATE

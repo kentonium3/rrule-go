@@ -62,7 +62,9 @@ func untilScanChild(t *testing.T) {
 		for _, n := range positions {
 			values = append(values, strconv.Itoa(n))
 		}
-		r, err = StrToRRule("DTSTART:20260105T100000Z\nRRULE:FREQ=DAILY;UNTIL=20260201T000000Z;BYSETPOS=" + strings.Join(values, ","))
+		// BYSETPOS without another BY part is a form RFC 5545 forbids; this
+		// test measures the UNTIL scan of the rule v1.10.0 accepted.
+		r, err = Parser{Lenient: true}.RRule("DTSTART:20260105T100000Z\nRRULE:FREQ=DAILY;UNTIL=20260201T000000Z;BYSETPOS=" + strings.Join(values, ","))
 	}
 	if err != nil {
 		t.Fatal(err)
