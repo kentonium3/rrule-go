@@ -46,8 +46,9 @@ func dstRule(t *testing.T, o ROption) *RRule {
 }
 
 // Sydney scenarios retain the useful transition fixtures from teambition PR66.
-// Expected instants are re-derived from RFC5545 sections3.3.5/3.3.10:
-// ignore generated gaps, and use the first offset for ambiguous local values.
+// Expected instants are re-derived from RFC5545 section3.3.5 and Erratum 4271:
+// a generated gap time uses the pre-gap offset and counts, and an ambiguous
+// local value uses its first offset.
 func TestDSTSydney(t *testing.T) {
 	loc := dstLocation(t, "Australia/Sydney")
 	cases := []struct {
@@ -60,7 +61,7 @@ func TestDSTSydney(t *testing.T) {
 		{"MinutelySpring", ROption{Freq: MINUTELY, Dtstart: time.Date(2022, 10, 2, 0, 0, 0, 0, loc), Byminute: []int{0}, Count: 4}, []string{"2022-10-01T14:00:00Z", "2022-10-01T15:00:00Z", "2022-10-01T16:00:00Z", "2022-10-01T17:00:00Z"}},
 		{"DailyExpansionCompatibility", ROption{Freq: DAILY, Dtstart: time.Date(2022, 10, 1, 0, 0, 0, 0, loc), Byhour: []int{2, 3}, Count: 4}, []string{"2022-09-30T16:00:00Z", "2022-09-30T17:00:00Z", "2022-10-01T16:00:00Z", "2022-10-02T15:00:00Z"}},
 		{"DailyExpansionAligned", ROption{Freq: DAILY, Dtstart: time.Date(2022, 10, 1, 2, 0, 0, 0, loc), Byhour: []int{2, 3}, Count: 4}, []string{"2022-09-30T16:00:00Z", "2022-09-30T17:00:00Z", "2022-10-01T16:00:00Z", "2022-10-02T15:00:00Z"}},
-		{"DailyGap", ROption{Freq: DAILY, Dtstart: time.Date(2022, 10, 1, 2, 30, 0, 0, loc), Count: 3}, []string{"2022-09-30T16:30:00Z", "2022-10-02T15:30:00Z", "2022-10-03T15:30:00Z"}},
+		{"DailyGap", ROption{Freq: DAILY, Dtstart: time.Date(2022, 10, 1, 2, 30, 0, 0, loc), Count: 3}, []string{"2022-09-30T16:30:00Z", "2022-10-01T16:30:00Z", "2022-10-02T15:30:00Z"}},
 		{"DailyFold", ROption{Freq: DAILY, Dtstart: time.Date(2023, 4, 1, 2, 30, 0, 0, loc), Count: 3}, []string{"2023-03-31T15:30:00Z", "2023-04-01T15:30:00Z", "2023-04-02T16:30:00Z"}},
 		{"BYHOUR9WallClockControl", ROption{Freq: HOURLY, Dtstart: time.Date(2023, 4, 1, 0, 0, 0, 0, loc), Byhour: []int{9}, Count: 2}, []string{"2023-03-31T22:00:00Z", "2023-04-01T23:00:00Z"}},
 	}
@@ -74,18 +75,16 @@ func TestDSTAllFrequencies(t *testing.T) {
 		t.Run(f.String()+"Gap", func(t *testing.T) {
 			loc := dstLocation(t, "Australia/Sydney")
 			o := ROption{Freq: f, Dtstart: time.Date(2022, 10, 1, 2, 30, 0, 0, loc), Count: 3}
-			want := []string{"2022-09-30T16:30:00Z", "2022-10-02T15:30:00Z", "2022-10-03T15:30:00Z"}
+			// 2022-10-02 02:30 does not exist: the pre-gap offset gives 03:30 AEDT.
+			want := []string{"2022-09-30T16:30:00Z", "2022-10-01T16:30:00Z", "2022-10-02T15:30:00Z"}
 			switch f {
 			case YEARLY:
 				o.Bymonth = []int{10}
 				o.Bymonthday = []int{1, 2, 3}
-				want[2] = "2023-10-01T15:30:00Z"
 			case MONTHLY:
 				o.Bymonthday = []int{1, 2, 3}
-				want[2] = "2022-10-31T15:30:00Z"
 			case WEEKLY:
 				o.Byweekday = []Weekday{SA, SU, MO}
-				want[2] = "2022-10-07T15:30:00Z"
 			case HOURLY, MINUTELY, SECONDLY:
 				o.Dtstart = time.Date(2022, 10, 2, 1, 30, 0, 0, loc)
 				if f == MINUTELY {
@@ -195,7 +194,7 @@ func TestDSTBysetposRanks(t *testing.T) {
 
 func TestDSTPublicQueries(t *testing.T) {
 	r := dstRule(t, ROption{Freq: DAILY, Dtstart: time.Date(2022, 10, 1, 2, 30, 0, 0, dstLocation(t, "Australia/Sydney")), Count: 3})
-	want := []string{"2022-09-30T16:30:00Z", "2022-10-02T15:30:00Z", "2022-10-03T15:30:00Z"}
+	want := []string{"2022-09-30T16:30:00Z", "2022-10-01T16:30:00Z", "2022-10-02T15:30:00Z"}
 	t.Run("Iterator", func(t *testing.T) {
 		next := r.Iterator()
 		var got []time.Time
@@ -344,6 +343,28 @@ func BenchmarkDSTAnnualBysetpos(b *testing.B) {
 // Each frequency reaches both transitions in every supported DST fixture zone.
 // Coarse frequencies explicitly select adjacent dates, so a 16-value sample
 // cannot accidentally stay away from the transition.
+// The zoned variant crosses New York's spring-forward day, which exercises the
+// gap window in the BYSETPOS rank space (plan NFR-003 comparison).
+func BenchmarkDSTAnnualBysetposZoned(b *testing.B) {
+	values := func(n int) []int {
+		v := make([]int, n)
+		for i := range v {
+			v[i] = i
+		}
+		return v
+	}
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		b.Fatal(err)
+	}
+	o := ROption{Freq: YEARLY, Dtstart: time.Date(2027, 1, 1, 0, 0, 0, 0, loc), Byhour: values(24), Byminute: values(60), Bysecond: values(60), Bysetpos: []int{1, -1}, Byweekday: []Weekday{MO, TU, WE, TH, FR, SA, SU}, Count: 2}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		r, _ := NewRRule(o)
+		r.All()
+	}
+}
+
 func TestDSTEveryFrequencyEveryZone(t *testing.T) {
 	cases := []struct {
 		name, zone  string
@@ -353,11 +374,12 @@ func TestDSTEveryFrequencyEveryZone(t *testing.T) {
 		fold        bool
 		coarse, sub []string
 	}{
-		{"NYGap", "America/New_York", 2023, 3, 12, 2, 15, false, []string{"2023-03-11T07:15:00Z", "2023-03-13T06:15:00Z"}, []string{"2023-03-12T06:15:00Z", "2023-03-12T07:15:00Z"}},
+		{"NYGap", "America/New_York", 2023, 3, 12, 2, 15, false, []string{"2023-03-11T07:15:00Z", "2023-03-12T07:15:00Z"}, []string{"2023-03-12T06:15:00Z", "2023-03-12T07:15:00Z"}},
 		{"NYFold", "America/New_York", 2023, 11, 5, 1, 15, true, []string{"2023-11-04T05:15:00Z", "2023-11-05T05:15:00Z"}, []string{"2023-11-05T04:15:00Z", "2023-11-05T05:15:00Z"}},
-		{"SydneyGap", "Australia/Sydney", 2022, 10, 2, 2, 15, false, []string{"2022-09-30T16:15:00Z", "2022-10-02T15:15:00Z"}, []string{"2022-10-01T15:15:00Z", "2022-10-01T16:15:00Z"}},
+		{"SydneyGap", "Australia/Sydney", 2022, 10, 2, 2, 15, false, []string{"2022-09-30T16:15:00Z", "2022-10-01T16:15:00Z"}, []string{"2022-10-01T15:15:00Z", "2022-10-01T16:15:00Z"}},
 		{"SydneyFold", "Australia/Sydney", 2023, 4, 2, 2, 15, true, []string{"2023-03-31T15:15:00Z", "2023-04-01T15:15:00Z"}, []string{"2023-04-01T14:15:00Z", "2023-04-01T15:15:00Z"}},
-		{"LordHoweGap", "Australia/Lord_Howe", 2023, 10, 1, 2, 15, false, []string{"2023-09-29T15:45:00Z", "2023-10-01T15:15:00Z"}, []string{"2023-09-30T14:45:00Z", "2023-09-30T16:15:00Z"}},
+		// Lord Howe's 02:15 gap time becomes 02:45 (+11), before the nominal 03:15.
+		{"LordHoweGap", "Australia/Lord_Howe", 2023, 10, 1, 2, 15, false, []string{"2023-09-29T15:45:00Z", "2023-09-30T15:45:00Z"}, []string{"2023-09-30T14:45:00Z", "2023-09-30T15:45:00Z"}},
 		{"LordHoweFold", "Australia/Lord_Howe", 2023, 4, 2, 1, 45, true, []string{"2023-03-31T14:45:00Z", "2023-04-01T14:45:00Z"}, []string{"2023-04-01T13:45:00Z", "2023-04-01T14:45:00Z"}},
 	}
 	for _, c := range cases {
@@ -598,6 +620,308 @@ func TestDSTGapAnchorPeriodControls(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		dstCheck(t, r.All(), "2011-12-30T19:00:00Z", "2012-01-29T19:00:00Z", "2012-01-29T20:00:00Z")
+		// December 31 is filtered out, so December 30's shifted 10:00 is a second
+		// distinct instant in that period (Erratum 4271).
+		dstCheck(t, r.All(), "2011-12-30T19:00:00Z", "2011-12-30T20:00:00Z", "2012-01-29T19:00:00Z")
 	})
+}
+
+// RFC 5545 Erratum 4271 (public kentonium3/rrule-go#14): a generated instance
+// whose local time does not exist is interpreted with the UTC offset before the
+// gap (section 3.3.5) and counts. Invalid dates are still ignored. Duplicate
+// instants are ignored (section 3.8.5.3), and BYSETPOS ranks distinct instants.
+// Each case is also checked against the independent oracle.
+func TestDSTErratumGapIncluded(t *testing.T) {
+	ny := "DTSTART;TZID=America/New_York:"
+	cases := []struct {
+		name, input string
+		want        []string
+	}{
+		// 2027-03-14 02:30 does not exist in New York: 03:30 EDT, 07:30Z.
+		{"NYDaily", ny + "20270313T023000\nRRULE:FREQ=DAILY;COUNT=3", []string{"2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z"}},
+		{"NYWeekly", ny + "20270307T023000\nRRULE:FREQ=WEEKLY;COUNT=2", []string{"2027-03-07T07:30:00Z", "2027-03-14T07:30:00Z"}},
+		{"NYMonthly", ny + "20270214T023000\nRRULE:FREQ=MONTHLY;COUNT=2", []string{"2027-02-14T07:30:00Z", "2027-03-14T07:30:00Z"}},
+		{"NYYearly", ny + "20260314T023000\nRRULE:FREQ=YEARLY;COUNT=3", []string{"2026-03-14T06:30:00Z", "2027-03-14T07:30:00Z", "2028-03-14T06:30:00Z"}},
+		// Sydney's gap on 2022-10-02: 02:30 uses AEST (+10), 2022-10-01T16:30Z.
+		{"SydneyDaily", "DTSTART;TZID=Australia/Sydney:20221001T023000\nRRULE:FREQ=DAILY;COUNT=3", []string{"2022-09-30T16:30:00Z", "2022-10-01T16:30:00Z", "2022-10-02T15:30:00Z"}},
+		// Control: 09:00 exists every day, so nothing changes.
+		{"NYDaily0900Control", ny + "20270313T090000\nRRULE:FREQ=DAILY;COUNT=3", []string{"2027-03-13T14:00:00Z", "2027-03-14T13:00:00Z", "2027-03-15T13:00:00Z"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { dstAgree(t, c.input, c.want...) })
+	}
+}
+
+func TestDSTErratumCollisions(t *testing.T) {
+	ny := "DTSTART;TZID=America/New_York:"
+	cases := []struct {
+		name, input string
+		want        []string
+	}{
+		// 02:00 shifts onto 03:00 EDT; the duplicate is ignored (matches v1.9.0).
+		{"NYHourlyGuard", ny + "20270314T000000\nRRULE:FREQ=HOURLY;COUNT=4", []string{"2027-03-14T05:00:00Z", "2027-03-14T06:00:00Z", "2027-03-14T07:00:00Z", "2027-03-14T08:00:00Z"}},
+		{"NYMinutelyGuard", ny + "20270314T010000\nRRULE:FREQ=MINUTELY;INTERVAL=30;COUNT=6", []string{"2027-03-14T06:00:00Z", "2027-03-14T06:30:00Z", "2027-03-14T07:00:00Z", "2027-03-14T07:30:00Z", "2027-03-14T08:00:00Z", "2027-03-14T08:30:00Z"}},
+		// Lord Howe's 30-minute gap: 02:00 becomes 02:30 (+11), 15:30Z.
+		{"LordHoweHourly", "DTSTART;TZID=Australia/Lord_Howe:20271003T000000\nRRULE:FREQ=HOURLY;COUNT=4", []string{"2027-10-02T13:30:00Z", "2027-10-02T14:30:00Z", "2027-10-02T15:30:00Z", "2027-10-02T16:00:00Z"}},
+		// On 03-14, 02:30 and 03:30 are one instant: the day has one position.
+		{"NYBysetposFirst", ny + "20270313T000000\nRRULE:FREQ=DAILY;BYHOUR=2,3;BYMINUTE=30;BYSETPOS=1;COUNT=3", []string{"2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z"}},
+		{"NYBysetposSecond", ny + "20270313T000000\nRRULE:FREQ=DAILY;BYHOUR=2,3;BYMINUTE=30;BYSETPOS=2;COUNT=3", []string{"2027-03-13T08:30:00Z", "2027-03-15T07:30:00Z", "2027-03-16T07:30:00Z"}},
+		{"NYBysetposLast", ny + "20270313T000000\nRRULE:FREQ=DAILY;BYHOUR=2,3;BYMINUTE=30;BYSETPOS=-1;COUNT=3", []string{"2027-03-13T08:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T07:30:00Z"}},
+		// The shifted 02:30 is now the day's first position (v1.9.0 chose 04:30).
+		{"NYBysetposShiftedFirst", ny + "20270313T000000\nRRULE:FREQ=DAILY;BYHOUR=2,4;BYMINUTE=30;BYSETPOS=1;COUNT=3", []string{"2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { dstAgree(t, c.input, c.want...) })
+	}
+}
+
+func TestDSTErratumOrder(t *testing.T) {
+	cases := []struct {
+		name, input string
+		want        []string
+	}{
+		// 02:20 shifts to 02:50 (+11), after the nominal 02:40.
+		{"LordHoweMinutely20", "DTSTART;TZID=Australia/Lord_Howe:20271003T020000\nRRULE:FREQ=MINUTELY;INTERVAL=20;COUNT=4", []string{"2027-10-02T15:30:00Z", "2027-10-02T15:40:00Z", "2027-10-02T15:50:00Z", "2027-10-02T16:00:00Z"}},
+		// Midnight gaps: Santiago (-4 to -3) and Beirut (+2 to +3).
+		{"SantiagoDaily", "DTSTART;TZID=America/Santiago:20270904T003000\nRRULE:FREQ=DAILY;COUNT=3", []string{"2027-09-04T04:30:00Z", "2027-09-05T04:30:00Z", "2027-09-06T03:30:00Z"}},
+		{"SantiagoHourly", "DTSTART;TZID=America/Santiago:20270904T220000\nRRULE:FREQ=HOURLY;COUNT=5", []string{"2027-09-05T02:00:00Z", "2027-09-05T03:00:00Z", "2027-09-05T04:00:00Z", "2027-09-05T05:00:00Z", "2027-09-05T06:00:00Z"}},
+		{"BeirutDaily", "DTSTART;TZID=Asia/Beirut:20270327T003000\nRRULE:FREQ=DAILY;COUNT=3", []string{"2027-03-26T22:30:00Z", "2027-03-27T22:30:00Z", "2027-03-28T21:30:00Z"}},
+		{"BeirutHourly", "DTSTART;TZID=Asia/Beirut:20270327T220000\nRRULE:FREQ=HOURLY;COUNT=5", []string{"2027-03-27T20:00:00Z", "2027-03-27T21:00:00Z", "2027-03-27T22:00:00Z", "2027-03-27T23:00:00Z", "2027-03-28T00:00:00Z"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { dstAgree(t, c.input, c.want...) })
+	}
+	// Long runs across each test zone's transitions: oracle equality and strict order.
+	for _, input := range []string{
+		"DTSTART;TZID=America/New_York:20270313T230000\nRRULE:FREQ=MINUTELY;INTERVAL=7;COUNT=600",
+		"DTSTART;TZID=Australia/Sydney:20221001T230000\nRRULE:FREQ=MINUTELY;INTERVAL=11;BYSECOND=0,30;COUNT=600",
+		"DTSTART;TZID=Australia/Lord_Howe:20271002T230000\nRRULE:FREQ=MINUTELY;INTERVAL=13;COUNT=600",
+		"DTSTART;TZID=America/Santiago:20270904T200000\nRRULE:FREQ=MINUTELY;INTERVAL=17;COUNT=600",
+		"DTSTART;TZID=Asia/Beirut:20270327T200000\nRRULE:FREQ=HOURLY;BYMINUTE=0,20,45;COUNT=200",
+		"DTSTART;TZID=Pacific/Apia:20111228T000000\nRRULE:FREQ=HOURLY;INTERVAL=5;COUNT=100",
+	} {
+		t.Run("Long/"+input, func(t *testing.T) { dstAgree(t, input) })
+	}
+}
+
+func TestDSTErratumQueryPaths(t *testing.T) {
+	const input = "DTSTART;TZID=America/New_York:20270313T023000\nRRULE:FREQ=DAILY"
+	shifted := dstUTC("2027-03-14T07:30:00Z")
+	for _, c := range []struct {
+		until string
+		want  []string
+	}{
+		{"20270314T072959Z", []string{"2027-03-13T07:30:00Z"}},
+		{"20270314T073000Z", []string{"2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z"}},
+		{"20270315T063000Z", []string{"2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z"}},
+	} {
+		t.Run("Until"+c.until, func(t *testing.T) { dstAgree(t, input+";UNTIL="+c.until, c.want...) })
+	}
+	r, err := StrToRRule(input + ";COUNT=3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstCheck(t, r.Between(dstUTC("2027-03-14T00:00:00Z"), dstUTC("2027-03-14T23:00:00Z"), true), "2027-03-14T07:30:00Z")
+	if got := r.After(dstUTC("2027-03-13T12:00:00Z"), false); !got.Equal(shifted) {
+		t.Errorf("After: got %s", got.UTC())
+	}
+	if got := r.Before(dstUTC("2027-03-15T00:00:00Z"), false); !got.Equal(shifted) {
+		t.Errorf("Before: got %s", got.UTC())
+	}
+	var iterated []time.Time
+	next := r.Iterator()
+	for v, ok := next(); ok; v, ok = next() {
+		iterated = append(iterated, v)
+	}
+	dstCheck(t, iterated, "2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z")
+
+	withRDate := &Set{}
+	withRDate.RRule(r)
+	withRDate.RDate(shifted)
+	dstCheck(t, withRDate.All(), "2027-03-13T07:30:00Z", "2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z")
+	withExDate := &Set{}
+	withExDate.RRule(r)
+	withExDate.ExDate(shifted)
+	dstCheck(t, withExDate.All(), "2027-03-13T07:30:00Z", "2027-03-15T06:30:00Z")
+}
+
+// Controls that must not change. Each shares a fixture with a case above.
+func TestDSTErratumControls(t *testing.T) {
+	cases := []struct {
+		name, input string
+		want        []string
+	}{
+		// Repeated (fall-back) 02:30 keeps its first occurrence, AEDT.
+		{"SydneyFallBack", "DTSTART;TZID=Australia/Sydney:20230401T023000\nRRULE:FREQ=DAILY;COUNT=3", []string{"2023-03-31T15:30:00Z", "2023-04-01T15:30:00Z", "2023-04-02T16:30:00Z"}},
+		// February 30 is an invalid date: still ignored and not counted.
+		{"InvalidDate", "DTSTART;TZID=America/New_York:20270130T090000\nRRULE:FREQ=MONTHLY;BYMONTHDAY=30;COUNT=3", []string{"2027-01-30T14:00:00Z", "2027-03-30T13:00:00Z", "2027-04-30T13:00:00Z"}},
+		// The same dates in UTC have no gap.
+		{"UTC", "DTSTART:20270313T023000Z\nRRULE:FREQ=DAILY;COUNT=3", []string{"2027-03-13T02:30:00Z", "2027-03-14T02:30:00Z", "2027-03-15T02:30:00Z"}},
+		// A DTSTART in the gap is already interpreted with the pre-gap offset.
+		{"GapDTSTART", "DTSTART;TZID=America/New_York:20270314T023000\nRRULE:FREQ=DAILY;COUNT=3", []string{"2027-03-14T07:30:00Z", "2027-03-15T06:30:00Z", "2027-03-16T06:30:00Z"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { dstAgree(t, c.input, c.want...) })
+	}
+	r, err := StrToRRule("DTSTART:20270313T023000\nRRULE:FREQ=DAILY;COUNT=3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.All(); len(got) != 3 || got[1].Hour() != 2 || got[1].Minute() != 30 || got[1].Day() != 14 {
+		t.Errorf("floating: got %v", got)
+	}
+}
+
+// Rules that only ever select gap times release each instance promptly.
+func TestDSTErratumGapOnlySelectors(t *testing.T) {
+	ny := "DTSTART;TZID=America/New_York:20270301T000000\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU;BYHOUR=2;"
+	dstAgree(t, ny+"BYMINUTE=30;COUNT=1", "2027-03-14T07:30:00Z")
+	dstAgree(t, ny+"BYMINUTE=30;COUNT=3", "2027-03-14T07:30:00Z", "2028-03-12T07:30:00Z", "2029-03-11T07:30:00Z")
+	all := "0"
+	for i := 1; i < 60; i++ {
+		all += fmt.Sprintf(",%d", i)
+	}
+	dstAgree(t, ny+"BYMINUTE="+all+";BYSECOND="+all+";COUNT=5", "2027-03-14T07:00:00Z", "2027-03-14T07:00:01Z", "2027-03-14T07:00:02Z", "2027-03-14T07:00:03Z", "2027-03-14T07:00:04Z")
+}
+
+func TestDSTErratumTermination(t *testing.T) {
+	lh := "DTSTART;TZID=Australia/Lord_Howe:20271003T020000\nRRULE:FREQ=MINUTELY;INTERVAL=20;"
+	// COUNT ends while 02:50 is still pending, then on a pending release.
+	dstAgree(t, lh+"COUNT=2", "2027-10-02T15:30:00Z", "2027-10-02T15:40:00Z")
+	dstAgree(t, lh+"COUNT=3", "2027-10-02T15:30:00Z", "2027-10-02T15:40:00Z", "2027-10-02T15:50:00Z")
+	// UNTIL equal to the pending instant, and between it and the next one.
+	dstAgree(t, lh+"UNTIL=20271002T155000Z", "2027-10-02T15:30:00Z", "2027-10-02T15:40:00Z", "2027-10-02T15:50:00Z")
+	dstAgree(t, lh+"UNTIL=20271002T155959Z", "2027-10-02T15:30:00Z", "2027-10-02T15:40:00Z", "2027-10-02T15:50:00Z")
+	// Generation ends at MAXYEAR with the shifted instance still pending.
+	dstAgree(t, "DTSTART;TZID=America/New_York:99990301T000000\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU;BYHOUR=2;BYMINUTE=30", "9999-03-14T07:30:00Z")
+	// An interval past MAXYEAR ends generation after the gap DTSTART.
+	dstAgree(t, "DTSTART;TZID=America/New_York:20270314T023000\nRRULE:FREQ=DAILY;INTERVAL=3000000", "2027-03-14T07:30:00Z")
+
+	r, err := StrToRRule(lh + "COUNT=3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := r.Iterator()
+	for _, ok := next(); ok; _, ok = next() {
+	}
+	for i := 0; i < 3; i++ {
+		if v, ok := next(); ok {
+			t.Fatalf("next after exhaustion returned %s", v.UTC())
+		}
+	}
+	first, second := r.All(), r.All()
+	dstCheck(t, second, dstUTCList(first)...)
+}
+
+// Guards: where every shifted instant duplicates a nominal instant in the same
+// period, removing duplicates before ranking restores v1.9.0's distinct set, so
+// these pass on v1.9.0 and fail if positions are computed per day before
+// deduplication. The two gap-only cases change relative to v1.9.0.
+func TestDSTErratumBysetposAcrossDays(t *testing.T) {
+	// Apia skipped 2011-12-30: its 09:00 and 10:00 shift onto December 31's.
+	apia := "DTSTART;TZID=Pacific/Apia:20111229T090000\nRRULE:FREQ="
+	dstAgree(t, apia+"MONTHLY;BYMONTHDAY=30,31;BYHOUR=9,10;BYSETPOS=3;COUNT=1", "2012-01-30T19:00:00Z")
+	dstAgree(t, apia+"MONTHLY;BYMONTHDAY=30,31;BYHOUR=9,10;BYSETPOS=-3;COUNT=1", "2012-01-29T20:00:00Z")
+	// Only the skipped day is selected: its shifted 09:00 now takes position 1.
+	dstAgree(t, apia+"MONTHLY;BYMONTHDAY=30;BYHOUR=9,10;BYSETPOS=1;COUNT=2", "2011-12-30T19:00:00Z", "2012-01-29T19:00:00Z")
+	for _, period := range []string{"YEARLY;BYMONTH=12,1;BYMONTHDAY=30,31", "MONTHLY;BYMONTHDAY=30,31", "WEEKLY;BYDAY=FR,SA"} {
+		for _, pos := range []string{"3", "-3", "1,-1", "2,-2", "1,2,3,4"} {
+			input := apia + period + ";BYHOUR=9,10;BYSETPOS=" + pos + ";COUNT=6"
+			t.Run(period+"/"+pos, func(t *testing.T) { dstAgree(t, input) })
+		}
+	}
+	// Negative positions on New York and Lord Howe gap days.
+	dstAgree(t, "DTSTART;TZID=America/New_York:20270313T000000\nRRULE:FREQ=DAILY;BYHOUR=1,2,3;BYMINUTE=30;BYSETPOS=-2;COUNT=3", "2027-03-13T07:30:00Z", "2027-03-14T06:30:00Z", "2027-03-15T06:30:00Z")
+	for _, pos := range []string{"-1", "-2", "-3", "2,-2"} {
+		dstAgree(t, "DTSTART;TZID=Australia/Lord_Howe:20271002T000000\nRRULE:FREQ=DAILY;BYHOUR=1,2,3;BYMINUTE=0,15,30,45;BYSETPOS="+pos+";COUNT=6")
+	}
+}
+
+func TestDSTErratumDenseSecondly(t *testing.T) {
+	// 3600 is not a multiple of 7, so shifted and nominal seconds interleave
+	// without colliding. Nominal 01:59:00 + 7k; instants up to 04:10 EDT come
+	// from k <= 1122 (03:00 + 7k' <= 04:10 local), all distinct: 1123 results.
+	got := dstAgree(t, "DTSTART;TZID=America/New_York:20270314T015900\nRRULE:FREQ=SECONDLY;INTERVAL=7;UNTIL=20270314T081000Z")
+	if len(got) != 1123 {
+		t.Fatalf("got %d instants, want 1123", len(got))
+	}
+}
+
+func TestDSTErratumFrontierShapes(t *testing.T) {
+	ny := "DTSTART;TZID=America/New_York:"
+	for _, input := range []string{
+		ny + "20270301T000000\nRRULE:FREQ=YEARLY;INTERVAL=2;BYMONTH=3;BYDAY=2SU;BYHOUR=2;BYMINUTE=30;COUNT=3",
+		ny + "20270301T000000\nRRULE:FREQ=MONTHLY;INTERVAL=3;BYDAY=2SU;BYHOUR=2;BYMINUTE=30;COUNT=6",
+		ny + "20270301T023000\nRRULE:FREQ=WEEKLY;WKST=SU;BYDAY=SU;COUNT=4",
+		ny + "20270301T023000\nRRULE:FREQ=WEEKLY;WKST=TH;INTERVAL=2;BYDAY=SU,MO;COUNT=6",
+		ny + "20270314T001545\nRRULE:FREQ=HOURLY;BYMINUTE=0,30;BYSECOND=0,30;COUNT=20",
+		ny + "20270314T015930\nRRULE:FREQ=MINUTELY;INTERVAL=7;BYSECOND=0,15,45;COUNT=40",
+		ny + "20270314T013000\nRRULE:FREQ=HOURLY;BYHOUR=2,5;BYMINUTE=10,50;COUNT=6",
+	} {
+		t.Run(input, func(t *testing.T) { dstAgree(t, input) })
+	}
+}
+
+func TestDSTErratumCrossMidnightSegment(t *testing.T) {
+	// Nuuk's gap is 23:00-24:00 on 2024-03-30: 23:30 shifts to 2024-03-31T01:30Z,
+	// the same instant as March 31 00:30 (-1). March has three distinct instants.
+	nuuk := "DTSTART;TZID=America/Nuuk:20240301T000000\nRRULE:FREQ="
+	dstAgree(t, nuuk+"MONTHLY;BYMONTHDAY=30,31;BYHOUR=0,23;BYMINUTE=30;BYSETPOS=3;COUNT=1", "2024-04-01T00:30:00Z")
+	dstAgree(t, nuuk+"MONTHLY;BYMONTHDAY=30,31;BYHOUR=0,23;BYMINUTE=30;BYSETPOS=-3;COUNT=1", "2024-03-30T02:30:00Z")
+	dstAgree(t, nuuk+"MONTHLY;BYMONTHDAY=30,31;BYHOUR=0,23;BYMINUTE=30;BYSETPOS=1,-1;COUNT=2", "2024-03-30T02:30:00Z", "2024-04-01T00:30:00Z")
+	// With 23:30 only, March 30's shifted instance is the month's first position.
+	dstAgree(t, nuuk+"MONTHLY;BYMONTHDAY=30,31;BYHOUR=23;BYMINUTE=30;BYSETPOS=1;COUNT=2", "2024-03-31T01:30:00Z", "2024-05-01T00:30:00Z")
+	for _, period := range []string{"WEEKLY;BYDAY=SA,SU", "YEARLY;BYMONTH=3;BYMONTHDAY=30,31"} {
+		for _, pos := range []string{"3", "-3", "1,-1", "2"} {
+			input := nuuk + period + ";BYHOUR=0,23;BYMINUTE=30;BYSETPOS=" + pos + ";COUNT=3"
+			t.Run(period+"/"+pos, func(t *testing.T) { dstAgree(t, input) })
+		}
+	}
+}
+
+// The pending buffer holds at most the rule's candidates inside one gap
+// window, even for rules that select only gap times (plan D-2 release
+// frontier). Each bound is counted by hand from the rule.
+func TestDSTErratumPendingBound(t *testing.T) {
+	ny := "DTSTART;TZID=America/New_York:"
+	all := "0"
+	for i := 1; i < 60; i++ {
+		all += fmt.Sprintf(",%d", i)
+	}
+	for _, c := range []struct {
+		input string
+		bound int
+	}{
+		// One gap candidate per year.
+		{ny + "20270301T000000\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU;BYHOUR=2;BYMINUTE=30;COUNT=3", 1},
+		{ny + "20270301T000000\nRRULE:FREQ=YEARLY;INTERVAL=2;BYMONTH=3;BYDAY=2SU;BYHOUR=2;BYMINUTE=30;COUNT=3", 1},
+		{ny + "20270301T000000\nRRULE:FREQ=MONTHLY;INTERVAL=3;BYDAY=2SU;BYHOUR=2;BYMINUTE=30;COUNT=6", 1},
+		{ny + "20270301T023000\nRRULE:FREQ=WEEKLY;WKST=TH;INTERVAL=2;BYDAY=SU,MO;COUNT=6", 1},
+		// Every second of the 02:00 hour.
+		{ny + "20270301T000000\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU;BYHOUR=2;BYMINUTE=" + all + ";BYSECOND=" + all + ";COUNT=3700", 3600},
+		// 02:00:00, 02:00:30, 02:30:00, 02:30:30.
+		{ny + "20270314T001545\nRRULE:FREQ=HOURLY;BYMINUTE=0,30;BYSECOND=0,30;COUNT=20", 4},
+		// 02:10 and 02:50.
+		{ny + "20270314T013000\nRRULE:FREQ=HOURLY;BYHOUR=2,5;BYMINUTE=10,50;COUNT=6", 2},
+		// At most 9 minutes of a 7-minute cadence fall in the hour, 3 seconds each.
+		{ny + "20270314T015930\nRRULE:FREQ=MINUTELY;INTERVAL=7;BYSECOND=0,15,45;COUNT=40", 27},
+		// Lord Howe's 30-minute gap holds 02:00 (the DTSTART) and 02:20.
+		{"DTSTART;TZID=Australia/Lord_Howe:20271003T020000\nRRULE:FREQ=MINUTELY;INTERVAL=20;COUNT=10", 2},
+	} {
+		t.Run(c.input, func(t *testing.T) {
+			r, err := StrToRRule(c.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			it := r.newIterator()
+			var got []time.Time
+			for v, ok := it.next(); ok; v, ok = it.next() {
+				got = append(got, v)
+			}
+			if it.peakPending > c.bound {
+				t.Errorf("peak pending %d, bound %d", it.peakPending, c.bound)
+			}
+			dstAgree(t, c.input, dstUTCList(got)...)
+		})
+	}
 }

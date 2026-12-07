@@ -4,6 +4,8 @@
 package rrule
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,5 +160,168 @@ func FuzzIterate(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, freq, interval uint8, data []byte) {
 		fuzzIteratePaths(t, fuzzIterateOption(freq, interval, data), false)
+	})
+}
+
+// fuzzGapZones are zones with a spring-forward gap. Recurring rules continue
+// into 9999, so starting near the 9999 gap bounds search by the civil horizon,
+// as FuzzIterate does. Apia's skipped day exists only in 2011, so Apia uses
+// shapes that produce an instance in every period (see fuzzZonedRule).
+var fuzzGapZones = []string{"America/New_York", "Australia/Sydney", "Australia/Lord_Howe", "America/Santiago", "Asia/Beirut", "America/Nuuk", "Pacific/Apia"}
+
+// fuzzFirstGap returns the local wall time just before the first offset
+// increase at or after from, scanning in 15-minute steps.
+func fuzzFirstGap(t *testing.T, zone string, from time.Time) time.Time {
+	t.Helper()
+	loc := dstLocation(t, zone)
+	_, prev := from.In(loc).Zone()
+	for u := from; u.Before(from.AddDate(1, 0, 0)); u = u.Add(15 * time.Minute) {
+		_, off := u.In(loc).Zone()
+		if off > prev {
+			return u.Add(-time.Second).In(loc)
+		}
+		prev = off
+	}
+	t.Fatalf("%s: no gap within a year of %s", zone, from)
+	return time.Time{}
+}
+
+// fuzzZonedRule builds a bounded zoned rule near a gap from fuzz bytes.
+func fuzzZonedRule(t *testing.T, data []byte) string {
+	t.Helper()
+	index := 0
+	read := func() int {
+		index++
+		if index > len(data) {
+			return 0
+		}
+		return int(data[index-1])
+	}
+	zone := fuzzGapZones[read()%len(fuzzGapZones)]
+	from := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	if zone == "Pacific/Apia" {
+		from = time.Date(2011, 12, 1, 0, 0, 0, 0, time.UTC)
+	}
+	gap := fuzzFirstGap(t, zone, from) // last second before the gap, local
+	freq := Frequency(read() % 7)
+	interval := []int{1, 2, 3, 5, 7, 11, 13, 20, 30}[read()%9]
+	pick := func(choices []int) string {
+		var out []string
+		mask := read()
+		for i, c := range choices {
+			if mask&(1<<uint(i)) != 0 {
+				out = append(out, fmt.Sprint(c))
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	gapHour, gapDay := gap.Hour()+1, gap.Day()
+	if gapHour == 24 {
+		gapHour = 0
+	}
+	start := gap.Add(time.Second)
+	var parts []string
+	if freq <= DAILY {
+		start = time.Date(gap.Year(), gap.Month(), gapDay-read()%4, read()%24, []int{0, 15, 20, 30, 45}[read()%5], 0, 0, time.UTC)
+		calendar := zone != "Pacific/Apia" && read()%2 == 0
+		if calendar {
+			if s := pick([]int{int(gap.Month()), int(gap.Month())%12 + 1}); s != "" {
+				parts = append(parts, "BYMONTH="+s)
+			}
+			if s := pick([]int{gapDay - 1, gapDay, gapDay + 1, 30, 31}); s != "" {
+				parts = append(parts, "BYMONTHDAY="+s)
+			}
+			days := []string{"MO", "TU", "WE", "TH", "FR", "SA", "SU"}
+			var byday []string
+			mask := read()
+			for i := -1; i <= 1; i++ {
+				if mask&(1<<uint(i+1)) != 0 {
+					byday = append(byday, days[toPyWeekday(gap.AddDate(0, 0, i).Weekday())])
+				}
+			}
+			if len(byday) != 0 {
+				parts = append(parts, "BYDAY="+strings.Join(byday, ","))
+			}
+		}
+		if s := pick([]int{0, gapHour - 1 + 24*btoi(gapHour == 0), gapHour, (gapHour + 1) % 24, 23}); s != "" {
+			parts = append(parts, "BYHOUR="+s)
+		}
+		if s := pick([]int{0, 20, 30, 45}); s != "" {
+			parts = append(parts, "BYMINUTE="+s)
+		}
+		if s := pick([]int{0, 30}); s != "" {
+			parts = append(parts, "BYSECOND="+s)
+		}
+		positions := []string{"", "1", "2", "3", "-1", "-2", "-3", "1,-1", "2,-2"}
+		if zone == "Pacific/Apia" {
+			positions = []string{"", "1", "-1"}
+		}
+		if p := positions[read()%len(positions)]; p != "" {
+			parts = append(parts, "BYSETPOS="+p)
+		}
+	} else {
+		// Sub-daily: start up to three hours before the gap; only lower-order
+		// expansions, and BYSETPOS limited to +/-1 (as FuzzIterate does).
+		start = start.Add(-time.Duration(1+read()%180) * time.Minute)
+		start = time.Date(start.Year(), start.Month(), start.Day(), start.Hour(), start.Minute(), []int{0, 10, 30, 45}[read()%4], 0, time.UTC)
+		if freq == HOURLY {
+			if s := pick([]int{0, 15, 20, 30, 45, 59}); s != "" {
+				parts = append(parts, "BYMINUTE="+s)
+			}
+		}
+		if freq <= MINUTELY {
+			if s := pick([]int{0, 15, 30, 45}); s != "" {
+				parts = append(parts, "BYSECOND="+s)
+			}
+		}
+		if p := []string{"", "1", "-1"}[read()%3]; p != "" {
+			parts = append(parts, "BYSETPOS="+p)
+		}
+	}
+	parts = append(parts, fmt.Sprintf("WKST=%s", []string{"MO", "SU", "TH"}[read()%3]))
+	parts = append(parts, fmt.Sprintf("COUNT=%d", 1+read()%30))
+	return fmt.Sprintf("DTSTART;TZID=%s:%s\nRRULE:FREQ=%s;INTERVAL=%d;%s", zone, start.Format("20060102T150405"), freq, interval, strings.Join(parts, ";"))
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// FuzzIterateZoned compares zoned rules near spring-forward gaps with the
+// reference oracle: no panic, bounded time, strictly ascending and unique,
+// and exactly the oracle's sequence (RFC 5545 Erratum 4271).
+func FuzzIterateZoned(f *testing.F) {
+	for _, seed := range [][]byte{
+		{0, 3, 0}, {2, 5, 2}, {2, 4, 7}, {3, 6, 0}, {4, 4, 1}, {5, 1, 0, 1, 23, 3, 1, 7, 3, 1, 3, 1, 9},
+		{6, 2, 0, 1, 9}, {6, 3, 0, 0, 9, 0, 0, 0, 3, 0, 1, 2, 5}, {1, 0, 1, 0, 2, 1, 0, 7, 3, 3, 3, 1, 4},
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		input := fuzzZonedRule(t, data)
+		began := time.Now()
+		r, err := StrToRRule(input)
+		if err != nil {
+			t.Fatalf("%q: %v", input, err)
+		}
+		got := r.All()
+		if elapsed := time.Since(began); elapsed > 10*time.Second {
+			t.Fatalf("%q took %s", input, elapsed)
+		}
+		ref, err := oracleFromString(t, input).expand(400000)
+		if err != nil {
+			t.Fatalf("%q: %v", input, err)
+		}
+		if len(got) != len(ref) {
+			t.Fatalf("%q: iterator %v, oracle %v", input, dstUTCList(got), dstUTCList(ref))
+		}
+		for i := range ref {
+			if !got[i].Equal(ref[i]) || i > 0 && !got[i].After(got[i-1]) {
+				t.Fatalf("%q: [%d] iterator %v, oracle %v", input, i, dstUTCList(got), dstUTCList(ref))
+			}
+		}
 	})
 }

@@ -206,8 +206,9 @@ func TestUntilGolden(t *testing.T) {
 	}
 }
 
-// Gap rows incorporate RFC5545 section3.3.10: missing local instances are
-// omitted, including midnight gaps (Sao Paulo) and the skipped Apia date.
+// Gap rows follow RFC5545 section3.3.5 and Erratum 4271: a missing local time
+// uses the pre-gap offset and counts. UNTIL compares that shifted instant, so
+// the Sao Paulo midnight gap and the skipped Apia date fall after their UNTIL.
 // All other inherited UNTIL golden rows remain unchanged.
 const untilBaselineGolden = `{
   "apia": [
@@ -331,6 +332,7 @@ const untilBaselineGolden = `{
   ],
   "gap": [
     "2026-03-07T02:30:00-05:00",
+    "2026-03-08T03:30:00-04:00",
     "2026-03-09T02:30:00-04:00",
     "2026-03-10T02:30:00-04:00"
   ],

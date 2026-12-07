@@ -17,6 +17,20 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   The [documentation index](docs/README.md) links the guides. Long README examples
   moved into the usage guide; root migration and release-history links remain stable.
 
+### Changed
+
+- **A recurrence at a nonexistent local time now produces an instance.**
+  In a zone with daylight saving, a generated local time inside a spring-forward gap
+  is interpreted with the UTC offset in effect before the gap, as RFC 5545
+  section 3.3.5 and [Erratum 4271](https://www.rfc-editor.org/errata/eid4271) require.
+  For example, daily 02:30 in New York on 2027-03-14 yields 03:30 EDT. That instance
+  counts toward COUNT and takes BYSETPOS positions; v1.9.0 skipped it and did not
+  count it. An instant that already occurs is still produced once,
+  and BYSETPOS ranks distinct instants. Explicit DTSTART handling is unchanged.
+  Check stored COUNT-bounded series that cross a spring-forward transition (they
+  can now end one occurrence earlier) and BYSETPOS rules that select on transition
+  days ([#14](https://github.com/kentonium3/rrule-go/issues/14)).
+
 ## [1.9.0] - 2026-10-29
 
 ### Breaking

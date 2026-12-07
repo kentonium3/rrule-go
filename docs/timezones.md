@@ -34,10 +34,16 @@ location is retained as that actual location, not reloaded solely by its name.
 
 ## Generated gaps and folds
 
-For every frequency, generated nonexistent local times are skipped before COUNT
-and BYSETPOS selection. A skipped gap does not consume COUNT. A generated
-ambiguous time in a backward transition uses its first occurrence. Distinct
-selection positions do not emit the same instant twice.
+For every frequency, a generated nonexistent local time is interpreted with the
+UTC offset in effect before the gap (RFC 5545 section 3.3.5 and Erratum 4271).
+Daily 02:30 in New York on a spring-forward day therefore yields 03:30 EDT. The
+instance counts toward COUNT and BYSETPOS. Results stay in chronological order,
+even when a shifted instant falls after later local times. When the shifted
+instant equals another generated instant, it is produced once and counted once,
+and BYSETPOS ranks the distinct instants of each period. A generated ambiguous
+time in a backward transition uses its first occurrence.
+
+v1.9.0 skipped generated gap times instead.
 
 This preserves wall-clock selectors rather than treating every daily interval
 as exactly 24 elapsed hours. Half-hour transitions are covered as well as
@@ -46,9 +52,8 @@ one-hour changes. See the [regression/source map](design.md) and
 
 ## An explicit parsed gap anchor is different
 
-An explicit DTSTART in a gap is interpreted using the pre-gap offset and retains
-its nominal civil cadence. Later generated gap candidates are still skipped.
-For example:
+An explicit DTSTART in a gap is interpreted using the pre-gap offset, like a
+generated gap time, and also retains its nominal civil cadence. For example:
 
 ```go
 package main
