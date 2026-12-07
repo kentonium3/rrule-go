@@ -7,6 +7,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-07
+
 ### Added
 
 - **`Parser` selects strict or lenient rule-text parsing.** The zero value,
@@ -204,7 +206,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...main
+[1.11.0]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/kentonium3/rrule-go/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/kentonium3/rrule-go/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/kentonium3/rrule-go/tree/v1.8.3

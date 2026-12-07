@@ -7,6 +7,19 @@
 > [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545) is the reference for how rules behave. Where
 > the original code or python-dateutil differs from it, this fork follows the RFC.
 
+## Changes in v1.11.0
+
+Parsing now rejects rule text that [RFC 5545 section 3.3.10](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.10)
+forbids, such as `FREQ=WEEKLY;BYMONTHDAY=5`, `COUNT=0`, COUNT together with UNTIL, or
+a rule part written twice. Each error names the part, its value and the reason, and
+wraps `ErrNonConformingRule`. Applications with stored rules can use
+`Parser{Lenient: true}`, which accepts and evaluates exactly what v1.10.0 did, then
+migrate them. Rule-set errors now name the failing RRULE line and include its cause.
+See the [changelog](CHANGELOG.md#1110---2026-12-07) and the
+[migration guide](MIGRATION.md#v1110-parsing-rejects-non-conforming-rules).
+
+[v1.11.0 is released](https://github.com/kentonium3/rrule-go/releases/tag/v1.11.0).
+
 ## Changes in v1.10.0
 
 A generated time that falls in a daylight-saving gap now produces an occurrence,
@@ -70,11 +83,11 @@ would like to offer. Small contributions are welcome.
 
 ## Using it
 
-For v1.9.0, import `github.com/kentonium3/rrule-go` (package name `rrule`).
-Install the released version:
+Since v1.9.0, import `github.com/kentonium3/rrule-go` (package name `rrule`).
+Install the latest release:
 
 ```bash
-go get github.com/kentonium3/rrule-go@v1.9.0
+go get github.com/kentonium3/rrule-go@v1.11.0
 go mod tidy
 ```
 

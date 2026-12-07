@@ -1,6 +1,6 @@
 # Supported boundaries and known limitations
 
-These describe the maintained v1.10.0 implementation. They are not a promise of
+These describe the maintained v1.11.0 implementation. They are not a promise of
 complete iCalendar component support. The [changelog](../CHANGELOG.md) owns
 release-specific corrections, and the [time-zone guide](timezones.md) explains
 date/time behavior.

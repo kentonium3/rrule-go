@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Fixes go into the latest release, currently v1.10.x. Older releases do not get backports.
+Fixes go into the latest release, currently v1.11.x. Older releases do not get backports.
 
 ## What to report privately
 
