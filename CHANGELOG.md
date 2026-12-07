@@ -7,11 +7,13 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-07
+
 ### Added
 
 - **Security reports can also be sent by email.** [SECURITY.md](SECURITY.md) lists
   rrule-go-security@intentional.biz for reporters who can't use GitHub's private
-  reporting, and now names v1.9.x as the supported release.
+  reporting, and names the supported release line.
 
 - **Task-oriented documentation covers usage, time zones, design and limitations.**
   The [documentation index](docs/README.md) links the guides. Long README examples
@@ -134,6 +136,7 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.9.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...main
+[1.10.0]: https://github.com/kentonium3/rrule-go/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/kentonium3/rrule-go/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/kentonium3/rrule-go/tree/v1.8.3

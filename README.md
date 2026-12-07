@@ -1,16 +1,27 @@
 > **This is a maintained fork of [teambition/rrule-go](https://github.com/teambition/rrule-go).**
 > The original project is no longer maintained. This is a modified copy with Go 1.16 support.
-> Version v1.9.0 uses module path `github.com/kentonium3/rrule-go`.
+> Since v1.9.0 the module path is `github.com/kentonium3/rrule-go`.
 > Existing callers must change imports, and external positional `ROption` literals must use
 > keyed fields. See [MIGRATION.md](MIGRATION.md) before upgrading.
 >
 > [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545) is the reference for how rules behave. Where
 > the original code or python-dateutil differs from it, this fork follows the RFC.
 
+## Changes in v1.10.0
+
+A generated time that falls in a daylight-saving gap now produces an occurrence,
+as [RFC 5545 Erratum 4271](https://www.rfc-editor.org/errata/eid4271) requires. It
+uses the UTC offset from before the gap (daily 02:30 in New York becomes 03:30 EDT
+on the spring-forward day) and counts toward COUNT and BYSETPOS. v1.9.0 skipped
+these times, so COUNT-bounded series that cross a spring-forward transition can now
+end one occurrence earlier. See the [changelog](CHANGELOG.md#1100---2026-12-07).
+
+[v1.10.0 is released](https://github.com/kentonium3/rrule-go/releases/tag/v1.10.0).
+
 ## Changes in v1.9.0
 
-Generated daylight-saving gap times are skipped before COUNT and BYSETPOS, and
-folds choose the first occurrence. Parsed floating and DATE values retain their
+Generated daylight-saving gap times were skipped before COUNT and BYSETPOS (v1.10.0
+counts them instead), and folds choose the first occurrence. Parsed floating and DATE values retain their
 forms; explicit DTSTART/UNTIL pairs are validated. Repeated time selectors no
 longer duplicate occurrences. The [changelog](CHANGELOG.md) describes the behavior
 changes and credits, and the [migration guide](MIGRATION.md) covers imports,
