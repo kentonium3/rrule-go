@@ -12,7 +12,7 @@ API or define new recurrence behavior.
 2. `rrule.go` validates option bounds, applies defaults, prepares selectors and
    constructs the recurrence iterator.
 3. `civil_time.go` preserves parsed nominal anchors and handles local transition
-   candidates, including gap filtering and fold choice.
+   candidates, including gap resolution with the pre-gap offset and fold choice.
 4. `rruleset.go` merges the effective rule with explicit dates and exclusions.
 5. `util.go` supplies iterator/query helpers and calendar utilities.
 

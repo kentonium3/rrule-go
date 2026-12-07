@@ -610,6 +610,14 @@ type rIterator struct {
 	dayset   []optInt
 	last     time.Time
 	profile  civilDay
+	// pending holds shifted gap instants, sorted and unique, until no
+	// candidate generated later can precede them.
+	pending     []time.Time
+	peakPending int // observed by tests: pending stays within one gap window
+	// window and later are reused gap-window buffers for rankSegments; the
+	// segments built from them live only for one period.
+	window, later []windowRank
+	segments      []rankSegment
 }
 
 func (iterator *rIterator) generate() {
@@ -631,8 +639,7 @@ func (iterator *rIterator) generate() {
 			}
 			periodStart := time.Date(iterator.year, month, day, 0, 0, 0, 0, time.UTC)
 			if periodStart.After(r.until) {
-				r.len = iterator.total
-				iterator.finished = true
+				iterator.exhaust()
 				return
 			}
 		}
@@ -666,25 +673,12 @@ func (iterator *rIterator) generate() {
 			}
 		}
 
-		// Filter civil gaps before positions/count. A day profile is reused for
-		// subdaily periods, and BYSETPOS selects ranks without expanding the
-		// day-timeset Cartesian product.
+		// BYSETPOS ranks the period's distinct instants, without expanding the
+		// day-timeset Cartesian product. A day profile is reused for subdaily
+		// periods.
 		if len(r.bysetpos) != 0 && len(iterator.timeset) != 0 {
-			var days []civilDayRanks
-			total := 0
-			regular := true
-			anchorAlreadyPresent := iterator.anchorCollision(dayset)
-			for _, day := range dayset {
-				if !day.Defined {
-					continue
-				}
-				p := iterator.civilDay(day.Int)
-				ranks := r.dayRanks(p, iterator.timeset, anchorAlreadyPresent)
-				days = append(days, ranks)
-				regular = regular && len(ranks.holes) == 0
-				total += ranks.count
-			}
-			var selected []time.Time
+			segments, total, regular := iterator.rankSegments(dayset)
+			var selected []selectedInstant
 			for _, pos := range r.bysetpos {
 				rank := pos - 1
 				if pos < 0 {
@@ -694,30 +688,35 @@ func (iterator *rIterator) generate() {
 					continue
 				}
 				if regular {
-					d := days[rank/len(iterator.timeset)]
+					d := segments[rank/len(iterator.timeset)]
 					clock := nominalClock(iterator.timeset[rank%len(iterator.timeset)])
-					res, ok := r.civilCandidate(d.profile, clock)
-					if ok && !timeContains(selected, res) {
-						selected = append(selected, res)
+					res, shifted := r.civilCandidate(d.profile, clock)
+					selected = appendSelected(selected, res, shifted)
+					continue
+				}
+				for _, seg := range segments {
+					if rank >= seg.count() {
+						rank -= seg.count()
+						continue
 					}
-				} else {
-					for _, d := range days {
-						if rank >= d.count {
-							rank -= d.count
-							continue
+					p, clock := seg.profile, 0
+					if seg.window != nil {
+						w := seg.window[rank]
+						clock = int(w.clock)
+						if w.onNext {
+							p = seg.next
 						}
-						index := d.selectIndex(rank)
-						res, ok := r.civilCandidate(d.profile, nominalClock(iterator.timeset[index]))
-						if ok && !timeContains(selected, res) {
-							selected = append(selected, res)
-						}
-						break
+					} else {
+						clock = nominalClock(iterator.timeset[seg.lo+rank])
 					}
+					res, shifted := r.civilCandidate(p, clock)
+					selected = appendSelected(selected, res, shifted)
+					break
 				}
 			}
-			sort.Sort(timeSlice(selected))
-			for _, res := range selected {
-				if iterator.emit(res) {
+			sort.Slice(selected, func(i, j int) bool { return selected[i].t.Before(selected[j].t) })
+			for _, c := range selected {
+				if iterator.offer(c.t, c.shifted) {
 					return
 				}
 			}
@@ -728,8 +727,7 @@ func (iterator *rIterator) generate() {
 				}
 				p := iterator.civilDay(day.Int)
 				for _, clock := range iterator.timeset {
-					res, ok := r.civilCandidate(p, nominalClock(clock))
-					if ok && iterator.emit(res) {
+					if iterator.offer(r.civilCandidate(p, nominalClock(clock))) {
 						return
 					}
 				}
@@ -739,16 +737,14 @@ func (iterator *rIterator) generate() {
 		fixday := false
 		if r.freq == YEARLY {
 			if r.interval > MAXYEAR-iterator.year {
-				r.len = iterator.total
-				iterator.finished = true
+				iterator.exhaust()
 				return
 			}
 			iterator.year += r.interval
 			iterator.ii.rebuild(iterator.year, iterator.month)
 		} else if r.freq == MONTHLY {
 			if r.interval > (MAXYEAR-iterator.year)*12+12-int(iterator.month) {
-				r.len = iterator.total
-				iterator.finished = true
+				iterator.exhaust()
 				return
 			}
 			months := int(iterator.month) - 1 + r.interval
@@ -759,8 +755,7 @@ func (iterator *rIterator) generate() {
 			offset := pymod(iterator.weekday-r.wkst, 7)
 			// Bound the interval before multiplying, retaining week alignment.
 			if r.interval > (iterator.daysRemaining()+offset)/7 {
-				r.len = iterator.total
-				iterator.finished = true
+				iterator.exhaust()
 				return
 			}
 			iterator.day += r.interval*7 - offset
@@ -768,8 +763,7 @@ func (iterator *rIterator) generate() {
 			fixday = true
 		} else if r.freq == DAILY {
 			if r.interval > iterator.daysRemaining() {
-				r.len = iterator.total
-				iterator.finished = true
+				iterator.exhaust()
 				return
 			}
 			iterator.day += r.interval
@@ -782,14 +776,12 @@ func (iterator *rIterator) generate() {
 			// Clock residues repeat within one day's worth of interval steps.
 			for attempts := 0; ; attempts++ {
 				if attempts == 24 {
-					r.len = iterator.total
-					iterator.finished = true
+					iterator.exhaust()
 					return
 				}
 				hour, ok := iterator.advanceClock(r.interval, 24, iterator.hour)
 				if !ok {
-					r.len = iterator.total
-					iterator.finished = true
+					iterator.exhaust()
 					return
 				}
 				iterator.hour = hour
@@ -807,14 +799,12 @@ func (iterator *rIterator) generate() {
 			// Clock residues repeat within one day's worth of interval steps.
 			for attempts := 0; ; attempts++ {
 				if attempts == 1440 {
-					r.len = iterator.total
-					iterator.finished = true
+					iterator.exhaust()
 					return
 				}
 				minute, ok := iterator.advanceClock(r.interval, 1440, iterator.hour*60+iterator.minute)
 				if !ok {
-					r.len = iterator.total
-					iterator.finished = true
+					iterator.exhaust()
 					return
 				}
 				iterator.hour, iterator.minute = minute/60, minute%60
@@ -833,14 +823,12 @@ func (iterator *rIterator) generate() {
 			// Clock residues repeat within one day's worth of interval steps.
 			for attempts := 0; ; attempts++ {
 				if attempts == 86400 {
-					r.len = iterator.total
-					iterator.finished = true
+					iterator.exhaust()
 					return
 				}
 				second, ok := iterator.advanceClock(r.interval, 86400, iterator.hour*3600+iterator.minute*60+iterator.second)
 				if !ok {
-					r.len = iterator.total
-					iterator.finished = true
+					iterator.exhaust()
 					return
 				}
 				iterator.hour, iterator.minute, iterator.second = second/3600, second/60%60, second%60
@@ -863,8 +851,7 @@ func (iterator *rIterator) generate() {
 						iterator.month = 1
 						iterator.year++
 						if iterator.year > MAXYEAR {
-							r.len = iterator.total
-							iterator.finished = true
+							iterator.exhaust()
 							return
 						}
 					}
@@ -873,7 +860,59 @@ func (iterator *rIterator) generate() {
 				iterator.ii.rebuild(iterator.year, iterator.month)
 			}
 		}
+		// The cursor now names the next period generated. Release every pending
+		// instant that no candidate from it, or any later period, can precede.
+		if len(iterator.pending) != 0 && iterator.release(iterator.frontier()) {
+			return
+		}
 	}
+}
+
+// frontier is a lower bound on any instant a later period can produce: the
+// next period's unfiltered civil start, read as UTC, minus the largest offset
+// in its day profile. Every later candidate is at or after that start, and the
+// profile covers the offsets in force around it (see newCivilDay). Sub-daily
+// starts are truncated, because BYMINUTE and BYSECOND can expand below the
+// cursor's retained minute and second.
+func (iterator *rIterator) frontier() time.Time {
+	r := iterator.ii.rrule
+	month, day, clock := iterator.month, iterator.day, 0
+	switch r.freq {
+	case YEARLY:
+		month, day = time.January, 1
+	case MONTHLY:
+		day = 1
+	case HOURLY:
+		clock = iterator.hour * 3600
+	case MINUTELY:
+		clock = iterator.hour*3600 + iterator.minute*60
+	case SECONDLY:
+		clock = iterator.hour*3600 + iterator.minute*60 + iterator.second
+	}
+	p := newCivilDay(iterator.year, month, day, r.dtstart.Location())
+	offset := p.before
+	if p.after > offset {
+		offset = p.after
+	}
+	return time.Unix(p.midnight+int64(clock)-int64(offset), 0)
+}
+
+// selectedInstant is a BYSETPOS choice; shifted ones go to the pending buffer.
+type selectedInstant struct {
+	t       time.Time
+	shifted bool
+}
+
+// appendSelected keeps one entry per instant; a nominal entry wins, because
+// the shifted duplicate adds nothing.
+func appendSelected(selected []selectedInstant, t time.Time, shifted bool) []selectedInstant {
+	for i := range selected {
+		if selected[i].t.Equal(t) {
+			selected[i].shifted = selected[i].shifted && shifted
+			return selected
+		}
+	}
+	return append(selected, selectedInstant{t, shifted})
 }
 
 // civilDay caches the profile for subdaily candidates without global state.
@@ -886,44 +925,129 @@ func (iterator *rIterator) civilDay(dayIndex int) civilDay {
 	return iterator.profile
 }
 
-// anchorCollision checks only a clock rank and selected civil day, including
-// when a skipped date resolves onto another day in the same coarse period.
-// It never expands the day-timeset product. Later periods retain their normal
-// ranks; the existing output boundary handles duplicates across periods.
-func (iterator *rIterator) anchorCollision(dayset []optInt) bool {
-	r := iterator.ii.rrule
-	resolved := civilFromTime(r.dtstart)
-	if r.anchor == resolved {
-		return false
+// rankSegments builds a BYSETPOS period's rank space with duplicate instants
+// removed before positions are counted (decision DM-01M97QFM33KZ2FC3GK7DQRRS7K).
+// Days without a gap stay arithmetic, and regular reports that every segment
+// is one whole day. On a gap day of length g, gap clock c resolves to the same
+// instant as nominal clock c+g. Only the window [gapStart, gapEnd+g) can hold
+// such pairs; it reaches into the next civil day for a late-evening gap or a
+// skipped day, and is merged with that day when it is selected in this period.
+func (iterator *rIterator) rankSegments(dayset []optInt) (segments []rankSegment, total int, regular bool) {
+	timeset := iterator.timeset
+	n := len(timeset)
+	search := func(clock int) int {
+		return sort.Search(n, func(i int) bool { return nominalClock(timeset[i]) >= clock })
 	}
-	clock := resolved.clock()
-	i := sort.Search(len(iterator.timeset), func(i int) bool { return nominalClock(iterator.timeset[i]) >= clock })
-	if i == len(iterator.timeset) || nominalClock(iterator.timeset[i]) != clock {
-		return false
-	}
-	start := time.Date(iterator.year, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
-	date := time.Date(resolved.year, resolved.month, resolved.day, 0, 0, 0, 0, time.UTC).Unix()
-	index := (date - start) / 86400
-	for _, day := range dayset {
-		if day.Defined && int64(day.Int) == index {
-			candidate, valid := iterator.civilDay(day.Int).resolve(clock)
-			return valid && candidate.Equal(r.dtstart)
+	add := func(s rankSegment) {
+		if c := s.count(); c != 0 {
+			segments = append(segments, s)
+			total += c
 		}
 	}
-	return false
+	regular = true
+	carryDay, carryLo := -1, 0
+	iterator.window = iterator.window[:0]
+	// One segment per selected day, plus two per gap day; reused per period.
+	if cap(iterator.segments) < len(dayset)+4 {
+		iterator.segments = make([]rankSegment, 0, len(dayset)+4)
+	}
+	segments = iterator.segments[:0]
+	defer func() { iterator.segments = segments }()
+	for k, day := range dayset {
+		if !day.Defined {
+			continue
+		}
+		p := iterator.civilDay(day.Int)
+		start := 0
+		if day.Int == carryDay {
+			start = carryLo
+		}
+		lo, hi := n, n
+		if p.gapStart < p.gapEnd {
+			lo, hi = search(p.gapStart), search(p.gapEnd)
+		}
+		if lo == hi {
+			regular = regular && start == 0
+			add(rankSegment{profile: p, lo: start, hi: n})
+			continue
+		}
+		regular = false
+		gap := p.after - p.before
+		end := p.gapEnd + gap
+		add(rankSegment{profile: p, lo: start, hi: lo})
+		wend := search(end)
+		later := iterator.later[:0]
+		if cap(later) < wend-hi {
+			later = make([]windowRank, 0, wend-hi)
+		}
+		for i := hi; i < wend; i++ {
+			c := nominalClock(timeset[i])
+			later = append(later, windowRank{virtual: int32(c - gap), clock: int32(c)})
+		}
+		seg := rankSegment{profile: p}
+		if end > 86400 {
+			for _, next := range dayset[k+1:] {
+				if !next.Defined {
+					continue
+				}
+				if next.Int == day.Int+1 {
+					seg.next = iterator.civilDay(next.Int)
+					carryDay, carryLo = next.Int, search(end-86400)
+					for i := 0; i < carryLo; i++ {
+						c := nominalClock(timeset[i])
+						later = append(later, windowRank{virtual: int32(c + 86400 - gap), clock: int32(c), onNext: true})
+					}
+				}
+				break
+			}
+		}
+		// Merge the gap clocks with the later nominal clocks; an equal virtual
+		// clock is one instant, kept as its nominal clock. This period's gap
+		// segments share the window buffer; each keeps a capacity-capped
+		// subslice, so a later append cannot overwrite it.
+		window := iterator.window
+		if need := len(window) + (hi - lo) + len(later); cap(window) < need {
+			grown := make([]windowRank, len(window), need)
+			copy(grown, window)
+			window = grown
+		}
+		first := len(window)
+		i, j := lo, 0
+		c := -1
+		for i < hi || j < len(later) {
+			if i < hi && c < 0 {
+				c = nominalClock(timeset[i])
+			}
+			if j == len(later) || i < hi && int32(c) < later[j].virtual {
+				window = append(window, windowRank{virtual: int32(c), clock: int32(c)})
+				i, c = i+1, -1
+				continue
+			}
+			if i < hi && int32(c) == later[j].virtual {
+				i, c = i+1, -1
+			}
+			window = append(window, later[j])
+			j++
+		}
+		iterator.later = later
+		seg.window = window[first:len(window):len(window)]
+		iterator.window = window
+		add(seg)
+		add(rankSegment{profile: p, lo: wend, hi: n})
+	}
+	return segments, total, regular
 }
 
-// emit counts only unique ascending instants. In particular an explicit gap
-// anchor can resolve after subsequent nominal candidates; those collisions do
-// not consume COUNT or make any query path go backwards.
+// emit counts only unique ascending instants, and applies DTSTART, UNTIL and
+// COUNT. offer and release feed it in instant order, so a duplicate never
+// consumes COUNT and no query path goes backwards.
 func (iterator *rIterator) emit(res time.Time) bool {
 	r := iterator.ii.rrule
 	if res.Before(r.dtstart) || (!iterator.last.IsZero() && !res.After(iterator.last)) {
 		return false
 	}
 	if res.After(r.until) {
-		r.len = iterator.total
-		iterator.finished = true
+		iterator.finish()
 		return true
 	}
 	iterator.last = res
@@ -932,12 +1056,75 @@ func (iterator *rIterator) emit(res time.Time) bool {
 	if iterator.count != 0 {
 		iterator.count--
 		if iterator.count == 0 {
-			r.len = iterator.total
-			iterator.finished = true
+			iterator.finish()
 			return true
 		}
 	}
 	return false
+}
+
+// offer passes a candidate to emit in instant order. A shifted gap instant is
+// later than its nominal clock, so it waits in pending. A nominal instant first
+// releases every earlier pending instant and absorbs an equal one (RFC 5545
+// section 3.8.5.3: duplicate instances are ignored).
+func (iterator *rIterator) offer(res time.Time, shifted bool) bool {
+	if shifted {
+		p := iterator.pending
+		i := sort.Search(len(p), func(i int) bool { return !p[i].Before(res) })
+		if i < len(p) && p[i].Equal(res) {
+			return false
+		}
+		p = append(p, time.Time{})
+		copy(p[i+1:], p[i:])
+		p[i] = res
+		iterator.pending = p
+		if len(p) > iterator.peakPending {
+			iterator.peakPending = len(p)
+		}
+		return false
+	}
+	if iterator.release(res) {
+		return true
+	}
+	if len(iterator.pending) != 0 && iterator.pending[0].Equal(res) {
+		iterator.pending = iterator.pending[1:]
+	}
+	return iterator.emit(res)
+}
+
+// release emits, in order, every pending instant before limit.
+func (iterator *rIterator) release(limit time.Time) bool {
+	for len(iterator.pending) != 0 && iterator.pending[0].Before(limit) {
+		res := iterator.pending[0]
+		iterator.pending = iterator.pending[1:]
+		if iterator.emit(res) {
+			return true
+		}
+	}
+	return false
+}
+
+// finish ends iteration for good. emit calls it when COUNT or UNTIL is
+// reached; every pending instant is later than the last emitted one, so none
+// of them can be returned and they are discarded.
+func (iterator *rIterator) finish() {
+	iterator.pending = nil
+	iterator.ii.rrule.len = iterator.total
+	iterator.finished = true
+}
+
+// exhaust ends a calendar with no further periods. Pending instants are still
+// valid occurrences, so they are drained in order first; emit may stop earlier
+// at COUNT or UNTIL.
+func (iterator *rIterator) exhaust() {
+	for len(iterator.pending) != 0 {
+		res := iterator.pending[0]
+		iterator.pending = iterator.pending[1:]
+		if iterator.emit(res) {
+			return
+		}
+	}
+	iterator.finish()
 }
 
 // daysRemaining includes any day carry not yet normalized by generate. Use
@@ -1017,7 +1204,11 @@ func (s *reusingRemainSlice) Pop() (ret time.Time, ok bool) {
 
 // Iterator return an iterator for RRule
 func (r *RRule) Iterator() Next {
-	iterator := rIterator{}
+	return r.newIterator().next
+}
+
+func (r *RRule) newIterator() *rIterator {
+	iterator := &rIterator{}
 	iterator.year, iterator.month, iterator.day = r.anchor.year, r.anchor.month, r.anchor.day
 	iterator.hour, iterator.minute, iterator.second = r.anchor.hour, r.anchor.minute, r.anchor.second
 	iterator.weekday = toPyWeekday(r.anchor.utc().Weekday())
@@ -1037,7 +1228,7 @@ func (r *RRule) Iterator() Next {
 		}
 	}
 	iterator.count = r.count
-	return iterator.next
+	return iterator
 }
 
 // All returns all occurrences of the RRule.

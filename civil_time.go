@@ -1,7 +1,6 @@
 package rrule
 
 import (
-	"sort"
 	"time"
 )
 
@@ -129,87 +128,74 @@ func newCivilDay(year int, month time.Month, day int, loc *time.Location) civilD
 func (p civilDay) fields(clock int) civilFields {
 	return civilFields{p.year, p.month, p.day, clock / 3600, clock / 60 % 60, clock % 60}
 }
-func (p civilDay) resolve(clock int) (time.Time, bool) {
+
+// resolve returns the instant of a civil clock on this day. A repeated clock
+// is its first occurrence. A clock in a spring-forward gap does not exist; it
+// uses the UTC offset before the gap and reports shifted (RFC 5545 section
+// 3.3.5, Erratum 4271). A shifted instant can be later than nominal clocks
+// that follow it, so callers must order it before emitting.
+func (p civilDay) resolve(clock int) (t time.Time, shifted bool) {
 	nominal := p.midnight + int64(clock)
 	first := time.Unix(nominal-int64(p.before), 0).In(p.location)
 	if p.before == p.after {
-		return first, civilFromTime(first) == p.fields(clock)
+		return first, civilFromTime(first) != p.fields(clock)
 	}
 	second := time.Unix(nominal-int64(p.after), 0).In(p.location)
 	want := p.fields(clock)
 	validFirst, validSecond := civilFromTime(first) == want, civilFromTime(second) == want
 	if validFirst && (!validSecond || first.Before(second)) {
-		return first, true
+		return first, false
 	}
 	if validSecond {
-		return second, true
+		return second, false
 	}
-	return time.Time{}, false
+	return first, true
 }
 func (c civilFields) explicit(loc *time.Location) time.Time {
-	p := newCivilDay(c.year, c.month, c.day, loc)
-	if t, ok := p.resolve(c.clock()); ok {
-		return t
-	}
-	// RFC5545 section3.3.5: an explicit gap uses the pre-gap offset.
-	return time.Unix(c.utc().Unix()-int64(p.before), 0).In(loc)
+	t, _ := newCivilDay(c.year, c.month, c.day, loc).resolve(c.clock())
+	return t
 }
 
-// indexRange is a half-open missing interval in the sorted nominal timeset.
-type indexRange struct{ start, end int }
-type civilDayRanks struct {
-	profile civilDay
-	holes   []indexRange
-	count   int
+// nominalClock is the clock of a timeset entry in seconds. Timeset entries are
+// UTC times, so the clock is the Unix time modulo one day; this avoids the
+// calendar decomposition of Time.Clock on dense timesets.
+func nominalClock(t time.Time) int {
+	s := t.Unix() % 86400
+	if s < 0 {
+		s += 86400
+	}
+	return int(s)
 }
 
-func nominalClock(t time.Time) int { h, m, s := t.Clock(); return h*3600 + m*60 + s }
-func (r *RRule) dayRanks(p civilDay, timeset []time.Time, anchorAlreadyPresent bool) civilDayRanks {
-	d := civilDayRanks{profile: p, count: len(timeset)}
-	if p.gapStart >= p.gapEnd {
-		return d
-	}
-	lo := sort.Search(len(timeset), func(i int) bool { return nominalClock(timeset[i]) >= p.gapStart })
-	hi := sort.Search(len(timeset), func(i int) bool { return nominalClock(timeset[i]) >= p.gapEnd })
-	if lo == hi {
-		return d
-	}
-	// Retain the explicit gap anchor only if no normal slot in this period
-	// already represents its resolved instant. Deduplication after positional
-	// selection would have counted that instant twice before choosing ranks.
-	anchor := -1
-	if !anchorAlreadyPresent && r.anchor.year == p.year && r.anchor.month == p.month && r.anchor.day == p.day {
-		i := sort.Search(len(timeset), func(i int) bool { return nominalClock(timeset[i]) >= r.anchor.clock() })
-		if i < hi && i >= lo && nominalClock(timeset[i]) == r.anchor.clock() {
-			anchor = i
-		}
-	}
-	add := func(a, b int) {
-		if a < b {
-			d.holes = append(d.holes, indexRange{a, b})
-			d.count -= b - a
-		}
-	}
-	if anchor >= 0 {
-		add(lo, anchor)
-		add(anchor+1, hi)
-	} else {
-		add(lo, hi)
-	}
-	return d
+// rankSegment is one run of a BYSETPOS period's rank space, in instant order.
+// A regular run maps ranks to timeset indexes [lo, hi) of one day. A gap
+// window lists the distinct instants near a spring-forward gap explicitly.
+type rankSegment struct {
+	profile, next civilDay // next: the following day, when the window reaches it
+	lo, hi        int
+	window        []windowRank
 }
-func (d civilDayRanks) selectIndex(rank int) int {
-	for _, hole := range d.holes {
-		if rank < hole.start {
-			break
-		}
-		rank += hole.end - hole.start
-	}
-	return rank
+
+// windowRank is one distinct instant in a gap window. virtual orders the
+// window: midnight + virtual − before is the instant, for a gap clock and for
+// the nominal clock that resolves to the same instant.
+type windowRank struct {
+	virtual, clock int32 // seconds; virtual < 2 days, so int32 keeps the list compact
+	onNext         bool
 }
-func (r *RRule) civilCandidate(p civilDay, clock int) (time.Time, bool) {
+
+func (s rankSegment) count() int {
+	if s.window != nil {
+		return len(s.window)
+	}
+	return s.hi - s.lo
+}
+
+// civilCandidate keeps an explicitly supplied DTSTART authoritative, including
+// a later-fold instant; a gap anchor equals its resolved instant.
+func (r *RRule) civilCandidate(p civilDay, clock int) (t time.Time, shifted bool) {
 	if p.fields(clock) == r.anchor {
-		return r.dtstart, true
+		return r.dtstart, clock >= p.gapStart && clock < p.gapEnd
 	}
 	return p.resolve(clock)
 }
