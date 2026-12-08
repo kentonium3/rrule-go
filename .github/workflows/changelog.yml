@@ -21,6 +21,9 @@ jobs:
           go-version: '1.16.x'
       - run: go test ./tools/changelog
       - run: go run ./tools/changelog check
+      - run: go test ./tools/features
+      - run: go run ./tools/features check
+      - run: go run ./tools/features html -o "$RUNNER_TEMP/features-site"
       - name: Check finalized notes for a version tag
         if: startsWith(github.ref, 'refs/tags/')
         env:

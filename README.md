@@ -70,7 +70,10 @@ See [CHANGELOG.md](CHANGELOG.md) for released and unreleased changes.
 ## Roadmap
 
 See [ROADMAP.md](ROADMAP.md) for project priorities, sequencing, and the distinction
-between RFC 5545 behavior and useful scheduling extensions.
+between RFC 5545 behavior and useful scheduling extensions. The
+[feature comparison](docs/features.md) shows, feature by feature, what rrule-go supports
+next to RFC 5545 and python-dateutil, and which milestone covers each gap; an
+[interactive version](https://kentonium3.github.io/rrule-go/) adds filters.
 
 ## Maintainer and help wanted
 
@@ -132,6 +135,7 @@ the excellent [python-dateutil](https://github.com/dateutil/dateutil) library.
 
 - [Documentation index](docs/README.md): guides by task.
 - [Usage and examples](docs/usage.md): rule construction, parsing, sets and queries.
+- [Feature comparison](docs/features.md): RFC 5545, python-dateutil and rrule-go side by side, with the milestone for each gap.
 - [Time zones](docs/timezones.md): DTSTART/UNTIL forms, gaps, folds and serialization.
 - [Design](docs/design.md) and [limitations](docs/limitations.md): contributor map and supported boundaries.
 - [Migration](MIGRATION.md) and [changelog](CHANGELOG.md): upgrades and release history.
