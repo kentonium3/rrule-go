@@ -72,6 +72,36 @@ For DST, parsed anchors and serialization, use the [time-zone guide](timezones.m
 The [Go API reference](https://pkg.go.dev/github.com/kentonium3/rrule-go) includes
 executable examples from `example_test.go`.
 
+## Concurrency
+
+Iterating an `RRule` or `Set` does not modify it (Unreleased, planned for v1.11.1;
+v1.11.0 and earlier sorted a set's dates in place and wrote to the rule). Any number of
+goroutines may call `Iterator`, `All`, `Between`, `Before` and `After` on the same
+value at once, provided no goroutine modifies it. A `Set`'s `GetRDate`, `GetExDate`,
+`Recurrence` and `String` keep the order in which the dates were added.
+
+The setters are not synchronized: `Set.DTStart`, `Set.RRule`, `Set.RDate`,
+`Set.ExDate`, `Set.SetRDates`, `Set.SetExDates`, `RRule.DTStart` and `RRule.Until`.
+`Set.DTStart` and `Set.RRule` can also change the set's `RRule`. To modify a value
+that other goroutines iterate, guard it with a lock. Hold the read lock for the
+whole query, or for as long as an iterator is being consumed:
+
+```go
+var mu sync.RWMutex
+
+go func() {
+	mu.RLock()
+	defer mu.RUnlock()
+	_ = set.Between(from, to, true)
+}()
+
+go func() {
+	mu.Lock()
+	defer mu.Unlock()
+	set.RDate(t)
+}()
+```
+
 ## Demonstrations
 
 

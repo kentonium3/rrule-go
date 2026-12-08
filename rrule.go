@@ -135,7 +135,6 @@ type RRule struct {
 	bysecond                []int
 	byeaster                []int
 	timeset                 []time.Time
-	len                     int
 }
 
 // NewRRule construct a new RRule instance
@@ -351,7 +350,10 @@ func checkRange(values []int, param string, lo, hi, shownHi int, plusMinus bool)
 }
 
 type iterInfo struct {
-	rrule       *RRule
+	rrule *RRule
+	// built reports whether the year tables exist. lastyear alone cannot say
+	// so: it starts at 0, which is also a valid year (kentonium3/rrule-go#27).
+	built       bool
 	lastyear    int
 	lastmonth   time.Month
 	yearlen     int
@@ -370,7 +372,7 @@ type iterInfo struct {
 
 func (info *iterInfo) rebuild(year int, month time.Month) {
 	// Every mask is 7 days longer to handle cross-year weekly periods.
-	if year != info.lastyear {
+	if !info.built || year != info.lastyear {
 		info.yearlen = 365 + isLeap(year)
 		info.nextyearlen = 365 + isLeap(year+1)
 		info.firstyday = time.Date(
@@ -534,6 +536,7 @@ func (info *iterInfo) rebuild(year int, month time.Month) {
 			info.eastermask[eyday+offset] = 1
 		}
 	}
+	info.built = true
 	info.lastyear = year
 	info.lastmonth = month
 }
@@ -622,6 +625,9 @@ type rIterator struct {
 	finished bool
 	dayset   []optInt
 	last     time.Time
+	// haveLast reports whether last holds an emitted occurrence; the zero
+	// time, 0001-01-01T00:00:00Z, can itself be one (kentonium3/rrule-go#27).
+	haveLast bool
 	profile  civilDay
 	// pending holds shifted gap instants, sorted and unique, until no
 	// candidate generated later can precede them.
@@ -1056,14 +1062,14 @@ func (iterator *rIterator) rankSegments(dayset []optInt) (segments []rankSegment
 // consumes COUNT and no query path goes backwards.
 func (iterator *rIterator) emit(res time.Time) bool {
 	r := iterator.ii.rrule
-	if res.Before(r.dtstart) || (!iterator.last.IsZero() && !res.After(iterator.last)) {
+	if res.Before(r.dtstart) || (iterator.haveLast && !res.After(iterator.last)) {
 		return false
 	}
 	if res.After(r.until) {
 		iterator.finish()
 		return true
 	}
-	iterator.last = res
+	iterator.last, iterator.haveLast = res, true
 	iterator.total++
 	iterator.remain.Append(res)
 	if iterator.count != 0 {
@@ -1122,7 +1128,6 @@ func (iterator *rIterator) release(limit time.Time) bool {
 // of them can be returned and they are discarded.
 func (iterator *rIterator) finish() {
 	iterator.pending = nil
-	iterator.ii.rrule.len = iterator.total
 	iterator.finished = true
 }
 

@@ -4069,3 +4069,27 @@ func iterateNum(iter Next, num int) (last time.Time) {
 	}
 	return last
 }
+
+// BenchmarkSetIterator drains a set whose RDATEs and EXDATEs are out of order,
+// so each Iterator call sorts them (kentonium3/rrule-go#28).
+func BenchmarkSetIterator(b *testing.B) {
+	set := &Set{}
+	r, err := NewRRule(ROption{Freq: DAILY, Count: 365, Dtstart: time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)})
+	if err != nil {
+		b.Fatal(err)
+	}
+	set.RRule(r)
+	for i := 0; i < 50; i++ {
+		set.RDate(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC).AddDate(0, 0, (i*37)%365))
+	}
+	for i := 0; i < 10; i++ {
+		set.ExDate(time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC).AddDate(0, 0, (i*53)%365))
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		next := set.Iterator()
+		for _, ok := next(); ok; _, ok = next() {
+		}
+	}
+}

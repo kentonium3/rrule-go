@@ -7,6 +7,30 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A DTSTART in year 0 no longer panics or skips year 0.** Year 0 of the
+  proleptic Gregorian calendar (1 BCE) is a valid year in Go and in the parser,
+  but MONTHLY and WEEKLY rules starting there panicked with an index out of range,
+  and YEARLY rules, including BYEASTER, skipped year 0 and began in year 1. Every
+  frequency now starts at DTSTART in year 0 and includes the year-0 occurrences.
+  Rules that start in any other year are unchanged
+  ([#27](https://github.com/kentonium3/rrule-go/issues/27)).
+- **An occurrence at 0001-01-01T00:00:00Z is no longer returned twice by a set.**
+  When two of a `Set`'s sources produced that instant, which is Go's zero time
+  (an RRULE and an RDATE, or two RDATEs), the set returned it twice
+  ([#27](https://github.com/kentonium3/rrule-go/issues/27)).
+- **Iterating an `RRule` or `Set` from several goroutines at once is race-free.**
+  Iteration wrote to the value it read, so concurrent `Iterator`, `All`, `Between`,
+  `Before` or `After` calls on one shared `RRule` or `Set` were a data race. They no
+  longer write to it. Modifying a rule or set while another goroutine iterates it
+  still needs your own lock; see [Concurrency](docs/usage.md#concurrency)
+  ([#28](https://github.com/kentonium3/rrule-go/issues/28)).
+- **Iterating a `Set` no longer reorders its RDATE and EXDATE lists.** After any
+  iteration, `GetRDate`, `GetExDate`, `Recurrence` and `String` returned the dates
+  sorted. They now keep the order in which the dates were added. Occurrences are
+  unchanged ([#28](https://github.com/kentonium3/rrule-go/issues/28)).
+
 ## [1.11.0] - 2026-12-07
 
 ### Added
