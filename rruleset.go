@@ -143,18 +143,25 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 	rlist := []genItem{}
 	exlist := []genItem{}
 
-	sort.Sort(timeSlice(set.rdate))
-	addGenList(&rlist, timeSliceIterator(set.rdate))
+	// Sort copies: iteration must not write to the set, so concurrent
+	// iteration is safe and the getters keep the caller's order (#28).
+	rdate := append([]time.Time(nil), set.rdate...)
+	sort.Sort(timeSlice(rdate))
+	addGenList(&rlist, timeSliceIterator(rdate))
 	if set.rrule != nil {
 		addGenList(&rlist, set.rrule.Iterator())
 	}
 	sort.Sort(genItemSlice(rlist))
 
-	sort.Sort(timeSlice(set.exdate))
-	addGenList(&exlist, timeSliceIterator(set.exdate))
+	exdate := append([]time.Time(nil), set.exdate...)
+	sort.Sort(timeSlice(exdate))
+	addGenList(&exlist, timeSliceIterator(exdate))
 	sort.Sort(genItemSlice(exlist))
 
-	lastdt := time.Time{}
+	// haveLast, not lastdt.IsZero(), says whether an occurrence was returned:
+	// Go's zero time, 0001-01-01T00:00:00Z, is itself a possible occurrence.
+	var lastdt time.Time
+	haveLast := false
 	return func() (time.Time, bool) {
 		for len(rlist) != 0 {
 			dt := rlist[0].dt
@@ -164,7 +171,7 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 				rlist = rlist[1:]
 			}
 			sort.Sort(genItemSlice(rlist))
-			if lastdt.IsZero() || !lastdt.Equal(dt) {
+			if !haveLast || !lastdt.Equal(dt) {
 				for len(exlist) != 0 && exlist[0].dt.Before(dt) {
 					exlist[0].dt, ok = exlist[0].gen()
 					if !ok {
@@ -172,7 +179,7 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 					}
 					sort.Sort(genItemSlice(exlist))
 				}
-				lastdt = dt
+				lastdt, haveLast = dt, true
 				if len(exlist) == 0 || !dt.Equal(exlist[0].dt) {
 					return dt, true
 				}

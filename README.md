@@ -7,6 +7,16 @@
 > [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545) is the reference for how rules behave. Where
 > the original code or python-dateutil differs from it, this fork follows the RFC.
 
+## Changes in v1.11.1
+
+A patch release with two fixes. A rule whose DTSTART is in year 0 no longer panics
+(MONTHLY, WEEKLY) or skips year 0 (YEARLY). Iterating one `RRule` or `Set` from
+several goroutines at once is no longer a data race, and iterating a set no longer
+reorders its RDATE and EXDATE lists. See the [changelog](CHANGELOG.md#1111---2026-12-07)
+and [Concurrency](docs/usage.md#concurrency).
+
+[v1.11.1 is released](https://github.com/kentonium3/rrule-go/releases/tag/v1.11.1).
+
 ## Changes in v1.11.0
 
 Parsing now rejects rule text that [RFC 5545 section 3.3.10](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.10)
@@ -87,7 +97,7 @@ Since v1.9.0, import `github.com/kentonium3/rrule-go` (package name `rrule`).
 Install the latest release:
 
 ```bash
-go get github.com/kentonium3/rrule-go@v1.11.0
+go get github.com/kentonium3/rrule-go@v1.11.1
 go mod tidy
 ```
 

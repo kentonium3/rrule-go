@@ -327,3 +327,84 @@ func FuzzIterateZoned(f *testing.F) {
 		}
 	})
 }
+
+// fuzzYear0Pair moves a decoded rule to a DTSTART in year 0 and to the same
+// date in year 2000, with a bounded UNTIL translated alike. The Gregorian
+// calendar repeats every 400 years, so the year-0 occurrences must equal the
+// year-2000 ones moved back 2000 years (kentonium3/rrule-go#27). BYEASTER is
+// dropped: the Easter computus does not repeat on that cycle.
+func fuzzYear0Pair(option ROption) (year0, ref ROption) {
+	option.Byeaster = nil
+	d := option.Dtstart
+	year0 = option
+	year0.Dtstart = time.Date(0, d.Month(), d.Day(), d.Hour(), d.Minute(), d.Second(), 0, time.UTC)
+	if option.Freq >= HOURLY {
+		year0.Until = year0.Dtstart.AddDate(0, 0, 40)
+	} else {
+		year0.Until = year0.Dtstart.AddDate(8, 0, 0)
+	}
+	ref = year0
+	ref.Dtstart = year0.Dtstart.AddDate(2000, 0, 0)
+	ref.Until = year0.Until.AddDate(2000, 0, 0)
+	return year0, ref
+}
+
+func fuzzYear0Check(t *testing.T, option ROption) {
+	t.Helper()
+	year0, ref := fuzzYear0Pair(option)
+	r0, err0 := NewRRule(year0)
+	rr, errr := NewRRule(ref)
+	if (err0 == nil) != (errr == nil) {
+		t.Fatalf("constructor disagreement: year 0 %v, year 2000 %v", err0, errr)
+	}
+	if err0 != nil {
+		return
+	}
+	next0, nextr := r0.Iterator(), rr.Iterator()
+	for i := 0; i < 16; i++ {
+		got, ok0 := next0()
+		want, okr := nextr()
+		if ok0 != okr || (ok0 && !got.Equal(want.AddDate(-2000, 0, 0))) {
+			t.Fatalf("occurrence %d: year 0 %v (%v), year 2000 moved back %v (%v); rule %s", i, got, ok0, want.AddDate(-2000, 0, 0), okr, year0.String())
+		}
+		if !ok0 {
+			return
+		}
+	}
+}
+
+func TestFuzzIterateYear0Controls(t *testing.T) {
+	for freq := uint8(0); freq < 7; freq++ {
+		option := fuzzIterateOption(freq, 2, nil)
+		t.Run(option.Freq.String(), func(t *testing.T) {
+			year0, _ := fuzzYear0Pair(option)
+			r, err := NewRRule(year0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := r.All(); len(got) == 0 || !got[0].Equal(year0.Dtstart) {
+				t.Fatalf("positive control: %v", got)
+			}
+			fuzzYear0Check(t, option)
+		})
+	}
+}
+
+func FuzzIterateYear0(f *testing.F) {
+	for freq := uint8(0); freq < 7; freq++ {
+		for interval := uint8(0); interval < 13; interval++ {
+			f.Add(freq, interval, []byte{})
+		}
+	}
+	for field, boundaries := range []int{9, 5, 7, 7, 7, 13, 6, 6, 6} {
+		for selector := 0; selector < boundaries; selector++ {
+			data := make([]byte, 30)
+			data[field*3], data[field*3+1] = 1, byte(selector)
+			f.Add(uint8(YEARLY), uint8(2), data)
+			f.Add(uint8(MONTHLY), uint8(2), data)
+		}
+	}
+	f.Fuzz(func(t *testing.T, freq, interval uint8, data []byte) {
+		fuzzYear0Check(t, fuzzIterateOption(freq, interval, data))
+	})
+}

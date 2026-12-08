@@ -1,6 +1,6 @@
 # Supported boundaries and known limitations
 
-These describe the maintained v1.11.0 implementation. They are not a promise of
+These describe the maintained v1.11.1 implementation. They are not a promise of
 complete iCalendar component support. The [changelog](../CHANGELOG.md) owns
 release-specific corrections, and the [time-zone guide](timezones.md) explains
 date/time behavior.
@@ -15,6 +15,11 @@ date/time behavior.
 - Calendar iteration is bounded by year 9999. When UNTIL is omitted, the effective
   default is DTSTART plus the largest Go `time.Duration`, approximately 290 years.
   Use an explicit DTSTART and an appropriate COUNT or UNTIL for predictable work.
+- Years 0 to 9999 are supported. Go's zero time, 0001-01-01T00:00:00Z, means
+  "not set" in `ROption.Until` and `ROption.Dtstart`, and in `Set.DTStart`. So
+  `UNTIL=00010101T000000Z` is ignored and the default horizon above applies, and
+  a set's DTSTART at that instant is treated as absent. An occurrence at that instant is
+  returned normally. Use COUNT, or an UNTIL at another instant, instead.
 - Go 1.16 remains supported. The fuzz-test file requires Go 1.18 or later.
 - External positional `ROption` literals must use keyed fields in v1.9.0. See
   [migration](../MIGRATION.md) for this and the module-path change.
