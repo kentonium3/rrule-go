@@ -7,6 +7,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-07
+
 ### Fixed
 
 - **A DTSTART in year 0 no longer panics or skips year 0.** Year 0 of the
@@ -24,7 +26,7 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   Iteration wrote to the value it read, so concurrent `Iterator`, `All`, `Between`,
   `Before` or `After` calls on one shared `RRule` or `Set` were a data race. They no
   longer write to it. Modifying a rule or set while another goroutine iterates it
-  still needs your own lock; see [Concurrency](docs/usage.md#concurrency)
+  still needs your own lock; see [Concurrency](https://github.com/kentonium3/rrule-go/blob/main/docs/usage.md#concurrency)
   ([#28](https://github.com/kentonium3/rrule-go/issues/28)).
 - **Iterating a `Set` no longer reorders its RDATE and EXDATE lists.** After any
   iteration, `GetRDate`, `GetExDate`, `Recurrence` and `String` returned the dates
@@ -230,7 +232,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...main
+[1.11.1]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/kentonium3/rrule-go/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/kentonium3/rrule-go/compare/v1.8.3...v1.9.0

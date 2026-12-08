@@ -74,8 +74,8 @@ executable examples from `example_test.go`.
 
 ## Concurrency
 
-Iterating an `RRule` or `Set` does not modify it (Unreleased, planned for v1.11.1;
-v1.11.0 and earlier sorted a set's dates in place and wrote to the rule). Any number of
+Iterating an `RRule` or `Set` does not modify it (since v1.11.1; v1.11.0 and
+earlier sorted a set's dates in place and wrote to the rule). Any number of
 goroutines may call `Iterator`, `All`, `Between`, `Before` and `After` on the same
 value at once, provided no goroutine modifies it. A `Set`'s `GetRDate`, `GetExDate`,
 `Recurrence` and `String` keep the order in which the dates were added.
