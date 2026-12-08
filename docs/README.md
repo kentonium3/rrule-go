@@ -6,6 +6,7 @@ the maintained library's v1.9.0 behavior.
 | Your task | Read |
 |---|---|
 | Construct or parse a rule, combine explicit dates, or query occurrences | [Usage and examples](usage.md) |
+| See which RFC 5545 and python-dateutil features rrule-go supports, and which milestone covers each gap | [Feature comparison](features.md) |
 | Choose a DTSTART/UNTIL form or understand a daylight-saving transition | [Time zones and date/time forms](timezones.md) |
 | Upgrade imports, replacements or `ROption` literals | [Migration guide](../MIGRATION.md) |
 | Find the implementation and its regression coverage | [Design and source map](design.md) |

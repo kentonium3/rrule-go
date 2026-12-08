@@ -1,0 +1,621 @@
+{
+  "compared": {
+    "rfc": "RFC 5545",
+    "dateutil": "python-dateutil 4.0.0",
+    "rrulego": "rrule-go v1.11.1",
+    "checked": "2026-12-08"
+  },
+  "milestones": [
+    {
+      "key": "1.12.0",
+      "number": 6,
+      "title": "Calendar-text interoperability"
+    },
+    {
+      "key": "1.13.0",
+      "number": 7,
+      "title": "Everyday query and copy APIs"
+    },
+    {
+      "key": "2.0.0",
+      "number": 3,
+      "title": "Composition and larger extensions"
+    }
+  ],
+  "sections": [
+    {
+      "title": "Recurrence rule parts (RFC 5545 §3.3.10)",
+      "rows": [
+        {
+          "feature": "FREQ: all seven frequencies",
+          "detail": "SECONDLY through YEARLY",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "INTERVAL, COUNT, UNTIL",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "BY* parts",
+          "detail": "BYSECOND, BYMINUTE, BYHOUR, BYDAY with ordinals, BYMONTHDAY, BYYEARDAY, BYWEEKNO, BYMONTH, including negatives",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "BYSETPOS and WKST",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "Skip invalid dates",
+          "detail": "Feb 30 and similar are skipped, not moved",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "Leap second BYSECOND=60",
+          "kind": "rfc",
+          "rfc": "Allowed",
+          "dateutil": {
+            "status": "no",
+            "note": "Parsing accepts it; iteration fails (second must be in 0..59)"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Parser accepts it; NewRRule rejects it"
+          },
+          "planned": "1.12.0",
+          "planNote": "design decision pending"
+        },
+        {
+          "feature": "Reject COUNT with UNTIL",
+          "kind": "rfc",
+          "rfc": "Must not occur together",
+          "dateutil": {
+            "status": "partial",
+            "note": "Accepted with a deprecation warning"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Rejected by default; Parser{Lenient:true} accepts"
+          }
+        },
+        {
+          "feature": "Reject forbidden combinations",
+          "detail": "BYWEEKNO outside YEARLY, numbered BYDAY in WEEKLY, BYMONTHDAY in WEEKLY, INTERVAL=0",
+          "kind": "rfc",
+          "rfc": "Must not occur",
+          "dateutil": {
+            "status": "no",
+            "note": "Accepted silently"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Rejected since v1.11.0, with the RFC reason"
+          }
+        },
+        {
+          "feature": "UNTIL type matches DTSTART",
+          "detail": "DATE vs DATE-TIME, UTC vs floating",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "partial",
+            "note": "UTC against floating is checked; DATE against DATE-TIME is not"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Checked since v1.9.0"
+          }
+        },
+        {
+          "feature": "Case-insensitive names and values",
+          "detail": "freq=daily",
+          "kind": "rfc",
+          "rfc": "Required (ABNF strings are case-insensitive)",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Rejected: unknown RRULE property"
+          },
+          "planned": "1.12.0"
+        },
+        {
+          "feature": "Year 0 to 9999",
+          "kind": "rfc",
+          "rfc": "Four-digit years",
+          "dateutil": {
+            "status": "partial",
+            "note": "Years 1 to 9999 (Python datetime)"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Since v1.11.1"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Start date and time zones",
+      "rows": [
+        {
+          "feature": "DTSTART as UTC, floating or TZID",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "DTSTART as a DATE value",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "Ignore BYHOUR, BYMINUTE, BYSECOND with a DATE DTSTART",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "no",
+            "note": "Honoured: gives 09:00"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Honoured: gives 09:00 UTC"
+          },
+          "planned": "1.12.0",
+          "planNote": "design decision pending"
+        },
+        {
+          "feature": "Times in a daylight-saving gap",
+          "detail": "Erratum 4271: use the offset before the gap",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "partial",
+            "note": "Daily and longer rules give the instant the erratum requires, written as a wall time that does not exist (02:30-05:00). An HOURLY rule across the gap returns 07:00 UTC twice"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Since v1.10.0; sub-daily rules step in elapsed time"
+          }
+        },
+        {
+          "feature": "Quoted TZID parameter",
+          "detail": "TZID=\"America/New_York\"",
+          "kind": "rfc",
+          "rfc": "Allowed",
+          "dateutil": {
+            "status": "partial",
+            "note": "The zone is dropped; times come back without a zone"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Error: unknown time zone"
+          },
+          "planned": "1.12.0"
+        },
+        {
+          "feature": "TZID Go or Python cannot load",
+          "detail": "Windows names such as Eastern Standard Time",
+          "kind": "rfc",
+          "rfc": "Refers to a VTIMEZONE",
+          "dateutil": {
+            "status": "partial",
+            "note": "tzids mapping argument; names containing spaces, such as Windows names, fail to parse"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "No resolver hook"
+          },
+          "planned": "1.12.0"
+        },
+        {
+          "feature": "VTIMEZONE definitions",
+          "kind": "rfc",
+          "rfc": "Required in a full iCalendar object",
+          "dateutil": {
+            "status": "yes",
+            "note": "tz.tzical parses it; pass its zones to rrulestr with tzids"
+          },
+          "rrulego": {
+            "status": "no"
+          },
+          "planned": "exploratory"
+        }
+      ]
+    },
+    {
+      "title": "Rule sets: RDATE, EXDATE, several rules (§3.8.5)",
+      "rows": [
+        {
+          "feature": "RDATE and EXDATE as DATE-TIME",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "RDATE and EXDATE as DATE",
+          "detail": "VALUE=DATE",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "partial",
+            "note": "RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight"
+          },
+          "rrulego": {
+            "status": "partial",
+            "note": "Read as midnight; written back as DATE-TIME"
+          },
+          "planned": "1.12.0"
+        },
+        {
+          "feature": "RDATE as PERIOD",
+          "detail": "VALUE=PERIOD",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "no"
+          },
+          "rrulego": {
+            "status": "no"
+          },
+          "planned": "none"
+        },
+        {
+          "feature": "Several RRULEs in one set",
+          "kind": "rfc-other",
+          "rfc": "Undefined (SHOULD NOT)",
+          "dateutil": {
+            "status": "yes",
+            "note": "Union of all rules"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Last rule wins"
+          },
+          "planned": "2.0.0",
+          "planNote": "needs design"
+        },
+        {
+          "feature": "EXRULE",
+          "kind": "rfc-other",
+          "rfc": "Removed in 5545 (was in RFC 2445)",
+          "dateutil": {
+            "status": "yes",
+            "note": "Evaluated"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Parsed, then ignored"
+          },
+          "planned": "2.0.0",
+          "planNote": "needs design"
+        }
+      ]
+    },
+    {
+      "title": "Calendar text",
+      "rows": [
+        {
+          "feature": "Folded lines and CRLF",
+          "detail": "§3.1 content lines",
+          "kind": "rfc",
+          "rfc": "Required",
+          "dateutil": {
+            "status": "yes",
+            "note": "unfold=True; CRLF accepted"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "CRLF and folds rejected"
+          },
+          "planned": "1.12.0"
+        },
+        {
+          "feature": "Ignore unknown parameters",
+          "detail": "DTSTART;X-FOO=1:…",
+          "kind": "rfc",
+          "rfc": "Must ignore",
+          "dateutil": {
+            "status": "no",
+            "note": "Error: unsupported parm"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Error: unsupported parameter"
+          },
+          "planned": "1.12.0"
+        },
+        {
+          "feature": "Write a rule as text",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "str(rrule)"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "String()"
+          }
+        },
+        {
+          "feature": "Write a whole set as text that parses back",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "no",
+            "note": "rruleset has no text form"
+          },
+          "rrulego": {
+            "status": "partial",
+            "note": "Set.String(); DATE EXDATE becomes DATE-TIME"
+          },
+          "planned": "1.12.0"
+        }
+      ]
+    },
+    {
+      "title": "Querying (library API, not in the RFC)",
+      "rows": [
+        {
+          "feature": "Lazy iteration",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Iterator()"
+          }
+        },
+        {
+          "feature": "All, between, before, after with an inclusive flag",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "Next N occurrences after a time",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "xafter(dt, count, inc)"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Restart the iterator"
+          },
+          "planned": "1.13.0"
+        },
+        {
+          "feature": "Count occurrences",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "count()"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "len(All())"
+          },
+          "planned": "1.13.0"
+        },
+        {
+          "feature": "Membership test",
+          "detail": "Is this time an occurrence?",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "dt in rule"
+          },
+          "rrulego": {
+            "status": "no"
+          },
+          "planned": "1.13.0"
+        },
+        {
+          "feature": "Copy a rule with changes",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "replace(**kwargs)"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Rebuild from options"
+          },
+          "planned": "1.13.0"
+        },
+        {
+          "feature": "Index access",
+          "detail": "r[n], slices",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "no"
+          },
+          "planned": "none"
+        },
+        {
+          "feature": "Result caching",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "cache=True"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Every query iterates from the start"
+          },
+          "planned": "2.0.0",
+          "planNote": "needs design"
+        },
+        {
+          "feature": "Concurrent iteration of one value",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "Iteration keeps its state per iterator; the optional cache is guarded by a lock",
+            "basis": "source"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Race-free since v1.11.1"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Extensions and utilities beyond RFC 5545",
+      "rows": [
+        {
+          "feature": "BYEASTER",
+          "kind": "extension",
+          "rfc": "Extension",
+          "dateutil": {
+            "status": "yes"
+          },
+          "rrulego": {
+            "status": "yes"
+          }
+        },
+        {
+          "feature": "RSCALE and SKIP",
+          "detail": "RFC 7529: move a 31st to the end of short months",
+          "kind": "rfc-other",
+          "rfc": "RFC 7529",
+          "dateutil": {
+            "status": "no"
+          },
+          "rrulego": {
+            "status": "no"
+          },
+          "planned": "2.0.0",
+          "planNote": "needs design"
+        },
+        {
+          "feature": "Calendar arithmetic",
+          "detail": "relativedelta",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "dateutil.relativedelta"
+          },
+          "rrulego": {
+            "status": "no"
+          },
+          "planned": "exploratory"
+        },
+        {
+          "feature": "Gap and fold helpers",
+          "detail": "Does this wall time exist, or occur twice?",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "tz.datetime_exists, datetime_ambiguous, resolve_imaginary"
+          },
+          "rrulego": {
+            "status": "no"
+          },
+          "planned": "exploratory"
+        },
+        {
+          "feature": "Standalone Easter dates",
+          "detail": "Western, Orthodox, Julian",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "dateutil.easter"
+          },
+          "rrulego": {
+            "status": "partial",
+            "note": "Used only inside BYEASTER"
+          },
+          "planned": "exploratory"
+        },
+        {
+          "feature": "Free-form date parsing",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "yes",
+            "note": "dateutil.parser"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "RFC 5545 forms only"
+          },
+          "planned": "exploratory"
+        }
+      ]
+    }
+  ]
+}
