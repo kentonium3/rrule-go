@@ -183,23 +183,35 @@ func StrToROptionInLocation(rfcString string, loc *time.Location) (*ROption, err
 // time parts before validating: inline and separate DTSTART order is immaterial.
 // Unless lenient, it also applies RFC 5545's value ranges and the conformance
 // checks (checkConformance), after every check v1.10.0 made.
-func strToROption(rfcString string, loc *time.Location, shared *parsedTime, lenient bool) (*ROption, error) {
-	lines := strings.Split(strings.TrimSpace(rfcString), "\n")
+func strToROption(rfcString string, loc *time.Location, shared *parsedTime, cfg parseConfig) (*ROption, error) {
+	lenient := cfg.lenient
+	var lines []string
+	if !hasLineBreak(rfcString) {
+		// One line, the usual case: no fold, no split and no allocation.
+		lines = []string{strings.TrimSpace(rfcString)}
+	} else {
+		lines = trimmedLines(rfcString)
+	}
 	var rruleStr, dtstartStr string
 	switch len(lines) {
 	case 1:
-		rruleStr = lines[0]
+		var err error
+		if rruleStr, err = ruleText(lines[0]); err != nil {
+			return nil, fmt.Errorf("RRULE: %v", err)
+		}
 	case 2:
 		for _, line := range lines {
-			name, err := processRRuleName(line)
+			name, rest, err := splitContentLine(line)
 			if err != nil {
 				return nil, err
 			}
 			switch name {
 			case "DTSTART":
-				dtstartStr = line[len(name)+1:]
+				dtstartStr = rest[1:]
 			case "RRULE":
-				rruleStr = line
+				if rruleStr, err = propertyValue(rest); err != nil {
+					return nil, fmt.Errorf("RRULE: %v", err)
+				}
 			default:
 				return nil, fmt.Errorf("expect DTSTART but: %s", name)
 			}
@@ -219,7 +231,7 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, leni
 		result.Dtstart = shared.snapshot
 	}
 	setStart := func(value string) error {
-		dt, parsed, err := parseDtStart(value, loc)
+		dt, parsed, err := parseDtStart(value, loc, cfg.resolver)
 		if err != nil {
 			return fmt.Errorf("DTSTART: %v", err)
 		}
@@ -239,7 +251,6 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, leni
 		}
 		shared = start
 	}
-	rruleStr = strings.TrimPrefix(rruleStr, "RRULE:")
 	// parts is only collected for checkConformance, which does not keep it;
 	// a rule has at most 16 distinct parts, so the buffer usually suffices.
 	var partsBuf [16]rulePart
@@ -249,9 +260,17 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, leni
 		if len(keyValue) != 2 {
 			return nil, errors.New("wrong format")
 		}
-		key, value := keyValue[0], keyValue[1]
+		written, value := keyValue[0], keyValue[1]
 		if len(value) == 0 {
-			return nil, errors.New(key + " option has no value")
+			return nil, errors.New(written + " option has no value")
+		}
+		// RFC 5545 section 2: names and enumerated values are
+		// case-insensitive. Numeric values keep their text, so errors about
+		// them quote the input as written.
+		key := strings.ToUpper(written)
+		switch key {
+		case "FREQ", "WKST", "BYDAY", "UNTIL", "DTSTART":
+			value = strings.ToUpper(value)
 		}
 		if !lenient {
 			parts = append(parts, rulePart{key, value})
@@ -292,7 +311,7 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, leni
 		case "BYEASTER":
 			result.Byeaster, e = strToInts(value)
 		default:
-			return nil, errors.New("unknown RRULE property: " + key)
+			return nil, errors.New("unknown RRULE property: " + written)
 		}
 		if e != nil {
 			return nil, e
@@ -316,7 +335,7 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, leni
 			}
 		} else {
 			var err error
-			result.Until, until, err = parseDtStart(untilValue, loc)
+			result.Until, until, err = parseDtStart(untilValue, loc, nil)
 			if err != nil {
 				return nil, fmt.Errorf("UNTIL: %v", err)
 			}
@@ -390,8 +409,10 @@ func StrSliceToRRuleSetInLoc(ss []string, defaultLoc *time.Location) (*Set, erro
 	return Parser{}.RRuleSetFromLines(ss, defaultLoc)
 }
 
-func strSliceToRRuleSet(ss []string, defaultLoc *time.Location, lenient bool) (*Set, error) {
-	if len(ss) == 0 {
+// strSliceToRRuleSet parses a set from content lines (see logicalLines and
+// elementLines).
+func strSliceToRRuleSet(lines []string, defaultLoc *time.Location, cfg parseConfig) (*Set, error) {
+	if len(lines) == 0 {
 		return &Set{}, nil
 	}
 
@@ -399,13 +420,13 @@ func strSliceToRRuleSet(ss []string, defaultLoc *time.Location, lenient bool) (*
 	var sharedStart *parsedTime
 	// DTSTART is a component property, not a positional prerequisite. Collect it
 	// before any rule so ignored/overwritten rules undergo the same pair check.
-	for _, line := range ss {
-		name, err := processRRuleName(line)
+	for _, line := range lines {
+		name, rest, err := splitContentLine(line)
 		if err != nil {
 			return nil, err
 		}
 		if name == "DTSTART" && sharedStart == nil {
-			dt, parsed, err := parseDtStart(line[len(name)+1:], defaultLoc)
+			dt, parsed, err := parseDtStart(rest[1:], defaultLoc, cfg.resolver)
 			if err != nil {
 				return nil, fmt.Errorf("DTSTART: %v", err)
 			}
@@ -414,16 +435,20 @@ func strSliceToRRuleSet(ss []string, defaultLoc *time.Location, lenient bool) (*
 		}
 	}
 
-	for _, line := range ss {
-		name, err := processRRuleName(line)
+	for _, line := range lines {
+		name, rest, err := splitContentLine(line)
 		if err != nil {
 			return nil, err
 		}
-		rule := line[len(name)+1:]
+		rule := rest[1:]
 
 		switch name {
 		case "RRULE":
-			rOpt, err := strToROption(rule, defaultLoc, sharedStart, lenient)
+			value, err := propertyValue(rest)
+			if err != nil {
+				return nil, fmt.Errorf("RRULE: %w", err)
+			}
+			rOpt, err := strToROption(value, defaultLoc, sharedStart, cfg)
 			if err != nil {
 				return nil, fmt.Errorf("invalid RRULE line %q: %w", line, err)
 			}
@@ -434,29 +459,39 @@ func strSliceToRRuleSet(ss []string, defaultLoc *time.Location, lenient bool) (*
 
 			set.RRule(r)
 		case "EXRULE":
+			value, err := propertyValue(rest)
+			if err != nil {
+				return nil, fmt.Errorf("EXRULE: %v", err)
+			}
 			// EXRULE remains ignored. Only its time parts participate in the
 			// legacy consistency check; unrelated ignored properties stay so.
+			// The keys match case-sensitively, as in v1.11.1, so the check
+			// covers exactly the EXRULE text it covered before.
 			parts := []string{"FREQ=DAILY"}
-			for _, attr := range strings.Split(rule, ";") {
+			for _, attr := range strings.Split(value, ";") {
 				key := strings.SplitN(attr, "=", 2)[0]
 				if key == "DTSTART" || key == "UNTIL" {
 					parts = append(parts, attr)
 				}
 			}
 			// EXRULE parsing is always lenient: its validation is unchanged.
-			if _, err := strToROption(strings.Join(parts, ";"), defaultLoc, sharedStart, true); err != nil {
+			if _, err := strToROption(strings.Join(parts, ";"), defaultLoc, sharedStart, parseConfig{lenient: true}); err != nil {
 				return nil, fmt.Errorf("EXRULE: %v", err)
 			}
 		case "RDATE", "EXDATE":
-			ts, err := StrToDatesInLoc(rule, defaultLoc)
+			ts, parsed, err := parseDates(rule, defaultLoc, cfg.resolver)
 			if err != nil {
+				if _, ok := err.(unsupportedValueError); ok || err == errUnterminatedQuote {
+					// These errors name the property.
+					return nil, fmt.Errorf("%s: %w", name, err)
+				}
 				return nil, fmt.Errorf("strToDates failed: %v", err)
 			}
-			for _, t := range ts {
+			for i, t := range ts {
 				if name == "RDATE" {
-					set.RDate(t)
+					set.rDate(t, parsedAt(parsed, i))
 				} else {
-					set.ExDate(t)
+					set.exDate(t, parsedAt(parsed, i))
 				}
 			}
 		}
@@ -476,8 +511,8 @@ func timeToRFCDatetimeStr(time time.Time) string {
 	return fmt.Sprintf(":%s", time.Format(DateTimeFormat))
 }
 
-// StrToDates is intended to parse RDATE and EXDATE properties supporting only
-// VALUE=DATE-TIME (DATE and PERIOD are not supported).
+// StrToDates parses the value of an RDATE or EXDATE property, with VALUE=DATE
+// or VALUE=DATE-TIME values (VALUE=PERIOD is not supported).
 // Accepts string with format: "VALUE=DATE-TIME;[TZID=...]:{time},{time},...,{time}"
 // or simply "{time},{time},...{time}" and parses it to array of dates
 // In case no time zone specified in str, when all dates are parsed in UTC
@@ -488,88 +523,159 @@ func StrToDates(str string) (ts []time.Time, err error) {
 // StrToDatesInLoc same as StrToDates but it consideres default location to parse dates in
 // in case no location specified with TZID parameter
 func StrToDatesInLoc(str string, defaultLoc *time.Location) (ts []time.Time, err error) {
-	tmp := strings.Split(str, ":")
-	if len(tmp) > 2 {
-		return nil, fmt.Errorf("bad format")
+	ts, _, err = parseDates(unfold(str), defaultLoc, nil)
+	return ts, err
+}
+
+// parseDates reads RDATE or EXDATE text, "params:value,value" or
+// "value,value", and returns each time with its lexical form. Parameters other
+// than TZID and VALUE are ignored; names and VALUE are case-insensitive, and
+// quoted values are unquoted.
+//
+// The metadata slice is nil, or holds an entry for each value: nil unless the
+// value's metadata can change its output (affectsOutput), so ordinary UTC and
+// zoned values cost no allocation.
+func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver) ([]time.Time, []*parsedTime, error) {
+	str = strings.TrimRight(str, "\r\n")
+	params, value, hasParams, err := splitParamsValue(str)
+	if err != nil {
+		// Callers name the property.
+		return nil, nil, err
 	}
-	loc := defaultLoc
-	if len(tmp) == 2 {
-		params := strings.Split(tmp[0], ";")
-		for _, param := range params {
-			if strings.HasPrefix(param, "TZID=") {
-				loc, err = parseTZID(param)
-			} else if param != "VALUE=DATE-TIME" && param != "VALUE=DATE" {
+	if strings.IndexByte(value, ':') >= 0 {
+		return nil, nil, fmt.Errorf("bad format")
+	}
+	loc, hasTZID, tzid := defaultLoc, false, ""
+	if hasParams {
+		for _, param := range splitParams(params) {
+			name, v, ok := paramParts(param)
+			switch {
+			case !ok:
 				err = fmt.Errorf("unsupported: %v", param)
+			case name == "TZID":
+				var fromResolver bool
+				loc, fromResolver, err = loadTZID(v, resolver)
+				hasTZID, tzid = true, ""
+				if fromResolver {
+					tzid = v
+				}
+			case name == "VALUE":
+				if u := strings.ToUpper(v); u != "DATE-TIME" && u != "DATE" {
+					// Callers name the property.
+					return nil, nil, unsupportedValueError{v}
+				}
 			}
 			if err != nil {
-				return nil, fmt.Errorf("bad dates param: %s", err.Error())
+				return nil, nil, fmt.Errorf("bad dates param: %s", err.Error())
 			}
 		}
-		tmp = tmp[1:]
 	}
-	for _, datestr := range strings.Split(tmp[0], ",") {
+	values := strings.Split(strings.ToUpper(value), ",")
+	ts := make([]time.Time, len(values))
+	var parsed []*parsedTime
+	for i, datestr := range values {
 		t, err := strToTimeInLoc(datestr, loc)
 		if err != nil {
-			return nil, fmt.Errorf("strToTime failed: %v", err)
+			return nil, nil, fmt.Errorf("strToTime failed: %v", err)
 		}
-		ts = append(ts, t)
+		ts[i] = t
+		form := datesForm(datestr, t, hasTZID)
+		form.tzid = tzid
+		if form.affectsOutput() {
+			if parsed == nil {
+				parsed = make([]*parsedTime, len(values))
+			}
+			parsed[i] = &form
+		}
 	}
-	return
+	return ts, parsed, nil
+}
+
+// datesForm records how an RDATE or EXDATE value was written.
+func datesForm(datestr string, t time.Time, hasTZID bool) parsedTime {
+	form := timeFormFloating
+	switch {
+	case len(datestr) == len(DateFormat):
+		form = timeFormDate
+	case strings.HasSuffix(datestr, "Z"):
+		form = timeFormUTC
+	case hasTZID:
+		form = timeFormTZID
+	}
+	return parsedTime{form: form, nominal: civilFromDigits(datestr), location: t.Location(), snapshot: t, hasTZID: hasTZID}
+}
+
+// civilFromDigits reads the civil fields of a DATE or DATE-TIME value that
+// strToTimeInLoc has already accepted, before any zone adjusts them.
+func civilFromDigits(s string) civilFields {
+	n := func(from, to int) int {
+		v := 0
+		for i := from; i < to; i++ {
+			v = v*10 + int(s[i]-'0')
+		}
+		return v
+	}
+	c := civilFields{year: n(0, 4), month: time.Month(n(4, 6)), day: n(6, 8)}
+	if len(s) >= len(LocalDateTimeFormat) {
+		c.hour, c.minute, c.second = n(9, 11), n(11, 13), n(13, 15)
+	}
+	return c
 }
 
 // processRRuleName processes the name of an RRule off a multi-line RRule set
 func processRRuleName(line string) (string, error) {
-	line = strings.ToUpper(strings.TrimSpace(line))
-	if line == "" {
-		return "", fmt.Errorf("bad format %v", line)
-	}
-
-	nameLen := strings.IndexAny(line, ";:")
-	if nameLen <= 0 {
-		return "", fmt.Errorf("bad format %v", line)
-	}
-
-	name := line[:nameLen]
-	if strings.IndexAny(name, "=") > 0 {
-		return "", fmt.Errorf("bad format %v", line)
-	}
-
-	return name, nil
+	name, _, err := splitContentLine(line)
+	return name, err
 }
 
 // StrToDtStart accepts string with format: "(TZID={timezone}:)?{time}" and parses it to a date
 // may be used to parse DTSTART rules, without the DTSTART; part.
 func StrToDtStart(str string, defaultLoc *time.Location) (time.Time, error) {
-	t, _, err := parseDtStart(str, defaultLoc)
+	t, _, err := parseDtStart(unfold(str), defaultLoc, nil)
 	return t, err
 }
 
 // parseDtStart preserves nominal civil fields before Go can normalize a gap.
 // Lexical form is retained separately from its evaluation location.
-func parseDtStart(str string, defaultLoc *time.Location) (time.Time, *parsedTime, error) {
-	tmp := strings.Split(str, ":")
-	if len(tmp) > 2 {
+func parseDtStart(str string, defaultLoc *time.Location, resolver TZIDResolver) (time.Time, *parsedTime, error) {
+	params, value, hasParams, err := splitParamsValue(strings.TrimRight(str, "\r\n"))
+	if err != nil {
+		// Callers name the property.
+		return time.Time{}, nil, err
+	}
+	if strings.IndexByte(value, ':') >= 0 {
 		return time.Time{}, nil, errors.New("DTSTART bad format")
 	}
+	value = strings.ToUpper(value)
 	loc, form := defaultLoc, timeFormFloating
-	value := tmp[0]
-	declared, hasTZID := "", false
-	if len(tmp) == 2 {
-		value = tmp[1]
-		for _, param := range strings.Split(tmp[0], ";") {
+	declared, hasTZID, tzid := "", false, ""
+	if hasParams {
+		for _, param := range splitParams(params) {
+			name, v, ok := paramParts(param)
 			switch {
-			case strings.HasPrefix(param, "TZID="):
+			case !ok:
+				return time.Time{}, nil, fmt.Errorf("DTSTART unsupported parameter: %s", param)
+			case name == "TZID":
+				var fromResolver bool
 				var err error
-				loc, err = parseTZID(param)
+				loc, fromResolver, err = loadTZID(v, resolver)
 				if err != nil {
 					return time.Time{}, nil, err
 				}
-				hasTZID = true
-			case param == "VALUE=DATE" || param == "VALUE=DATE-TIME":
-				declared = strings.TrimPrefix(param, "VALUE=")
-			default:
-				return time.Time{}, nil, fmt.Errorf("DTSTART unsupported parameter: %s", param)
+				hasTZID, tzid = true, ""
+				if fromResolver {
+					tzid = v
+				}
+			case name == "VALUE":
+				u := strings.ToUpper(v)
+				if u != "DATE" && u != "DATE-TIME" {
+					// Callers name the property.
+					return time.Time{}, nil, unsupportedValueError{v}
+				}
+				declared = u
 			}
+			// Other parameters, including X- names, are ignored (RFC 5545
+			// section 3.2).
 		}
 	}
 	if len(value) == len(DateFormat) {
@@ -596,7 +702,7 @@ func parseDtStart(str string, defaultLoc *time.Location) (time.Time, *parsedTime
 	}
 	fields := civilFromTime(nominal)
 	instant := fields.explicit(loc)
-	return instant, &parsedTime{form: form, nominal: fields, location: loc, snapshot: instant}, nil
+	return instant, &parsedTime{form: form, nominal: fields, location: loc, snapshot: instant, hasTZID: hasTZID, tzid: tzid}, nil
 }
 
 func parsedStartString(t time.Time, p *parsedTime) string {
@@ -609,7 +715,11 @@ func parsedStartString(t time.Time, p *parsedTime) string {
 	case timeFormFloating:
 		return ":" + p.nominal.utc().Format(LocalDateTimeFormat)
 	case timeFormTZID:
-		return ";TZID=" + p.location.String() + ":" + p.nominal.utc().Format(LocalDateTimeFormat)
+		name := p.location.String()
+		if p.tzid != "" {
+			name = tzidParam(p.tzid)
+		}
+		return ";TZID=" + name + ":" + p.nominal.utc().Format(LocalDateTimeFormat)
 	default:
 		return ":" + p.nominal.utc().Format(DateTimeFormat)
 	}
@@ -628,11 +738,12 @@ func parsedUntilString(t time.Time, p *parsedTime) string {
 	}
 }
 
-func parseTZID(s string) (*time.Location, error) {
-	if !strings.HasPrefix(s, "TZID=") || len(s) == len("TZID=") {
+// parseTZID loads the location a TZID parameter value names.
+func parseTZID(name string) (*time.Location, error) {
+	if name == "" {
 		return nil, fmt.Errorf("bad TZID parameter format")
 	}
-	return time.LoadLocation(s[len("TZID="):])
+	return time.LoadLocation(name)
 }
 
 // rulePart is one NAME=value part of an RRULE as written.
@@ -894,4 +1005,299 @@ func firstNumberedWeekday(value string) string {
 			return ""
 		}
 	}
+}
+
+// parseConfig carries a Parser's settings to the parse functions.
+type parseConfig struct {
+	lenient  bool
+	resolver TZIDResolver
+}
+
+// unsupportedValueError reports a VALUE parameter other than DATE or
+// DATE-TIME, as written.
+type unsupportedValueError struct{ value string }
+
+func (e unsupportedValueError) Error() string { return "unsupported VALUE=" + e.value }
+
+// errUnterminatedQuote reports a quoted parameter value with no closing quote.
+var errUnterminatedQuote = errors.New("unterminated quoted parameter value")
+
+// logicalLines splits text into RFC 5545 content lines (section 3.1). A line
+// ends at CRLF, LF or a bare CR. A line break followed by one space or tab is
+// a fold: the break and that one character are removed. Lines are returned
+// untrimmed. The scan works on bytes, so a fold that splits a multi-octet
+// UTF-8 sequence rejoins it.
+func logicalLines(s string) []string {
+	if plainLines(s) {
+		return strings.Split(s, "\n")
+	}
+	var lines []string
+	var folded []byte // the current line's text before its last fold, if any
+	start := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c != '\r' && c != '\n' {
+			i++
+			continue
+		}
+		next := i + 1
+		if c == '\r' && next < len(s) && s[next] == '\n' {
+			next++
+		}
+		if next < len(s) && (s[next] == ' ' || s[next] == '\t') {
+			folded = append(folded, s[start:i]...)
+			start = next + 1
+			i = start
+			continue
+		}
+		lines = append(lines, joinFolded(folded, s[start:i]))
+		folded = nil
+		start, i = next, next
+	}
+	return append(lines, joinFolded(folded, s[start:]))
+}
+
+// plainElements reports whether every element is already one content line:
+// no line break, and no continuation of the element before it.
+func plainElements(ss []string) bool {
+	for i, el := range ss {
+		if hasLineBreak(el) || i > 0 && el != "" && (el[0] == ' ' || el[0] == '\t') {
+			return false
+		}
+	}
+	return true
+}
+
+// plainLines reports whether s has only LF line endings and no folds, so a
+// plain split gives its content lines.
+func plainLines(s string) bool {
+	if strings.IndexByte(s, '\r') >= 0 {
+		return false
+	}
+	for i := strings.IndexByte(s, '\n'); i >= 0; {
+		if i+1 < len(s) && (s[i+1] == ' ' || s[i+1] == '\t') {
+			return false
+		}
+		j := strings.IndexByte(s[i+1:], '\n')
+		if j < 0 {
+			break
+		}
+		i += j + 1
+	}
+	return true
+}
+
+// trimmedLines splits text into its content lines after trimming leading and
+// trailing white space from the whole text. Folds are removed exactly once,
+// before trimming (RFC 5545 section 3.1), so a fold inside leading or trailing
+// white space cannot change what is trimmed, and trimming cannot expose a new
+// fold.
+func trimmedLines(s string) []string {
+	if plainLines(s) {
+		// No fold: unfolding is the identity.
+		return strings.Split(strings.TrimSpace(s), "\n")
+	}
+	return strings.Split(strings.TrimSpace(strings.Join(logicalLines(s), "\n")), "\n")
+}
+
+// hasLineBreak reports whether s contains a CR or an LF.
+func hasLineBreak(s string) bool {
+	return strings.IndexByte(s, '\n') >= 0 || strings.IndexByte(s, '\r') >= 0
+}
+
+// nameEnd returns the index of the first ';' or ':' in s, or -1.
+func nameEnd(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == ';' || s[i] == ':' {
+			return i
+		}
+	}
+	return -1
+}
+
+// unfold removes every fold from text: a line break (CRLF, LF or CR)
+// followed by one space or tab, together with that one character. Other line
+// breaks are kept.
+func unfold(s string) string {
+	if plainLines(s) {
+		// No CR and no line break followed by a space or tab: no fold.
+		return s
+	}
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\r' || c == '\n' {
+			next := i + 1
+			if c == '\r' && next < len(s) && s[next] == '\n' {
+				next++
+			}
+			if next < len(s) && (s[next] == ' ' || s[next] == '\t') {
+				i = next
+				continue
+			}
+		}
+		b = append(b, c)
+	}
+	return string(b)
+}
+
+func joinFolded(folded []byte, rest string) string {
+	if folded == nil {
+		return rest
+	}
+	return string(append(folded, rest...))
+}
+
+// elementLines turns RRuleSetFromLines elements into content lines. An
+// element may hold several physical lines; one that begins with a space or tab
+// continues the previous element, as a fold does. A trailing line ending is
+// dropped; a further blank line stays an empty content line.
+func elementLines(ss []string) []string {
+	if plainElements(ss) {
+		return ss
+	}
+	lines := make([]string, 0, len(ss))
+	// tail holds the continuations of the last line, joined once when the
+	// line ends, so many continuation elements cost linear time.
+	var tail []string
+	flush := func() {
+		if len(tail) > 0 {
+			lines[len(lines)-1] += strings.Join(tail, "")
+			tail = tail[:0]
+		}
+	}
+	for _, el := range ss {
+		switch {
+		case strings.HasSuffix(el, "\r\n"):
+			el = el[:len(el)-2]
+		case strings.HasSuffix(el, "\n"), strings.HasSuffix(el, "\r"):
+			el = el[:len(el)-1]
+		}
+		continues := len(lines) > 0 && len(el) > 0 && (el[0] == ' ' || el[0] == '\t')
+		if !hasLineBreak(el) {
+			if continues {
+				tail = append(tail, el[1:])
+			} else {
+				flush()
+				lines = append(lines, el)
+			}
+			continue
+		}
+		parts := logicalLines(el)
+		if continues {
+			tail = append(tail, parts[0][1:])
+			parts = parts[1:]
+		}
+		if len(parts) > 0 {
+			flush()
+			lines = append(lines, parts...)
+		}
+	}
+	flush()
+	return lines
+}
+
+// splitContentLine returns a content line's upper-cased property name and the
+// text after it, which starts with ';' (parameters follow) or ':' (the value
+// follows). The name is cut from the line as read, so a name whose upper case
+// has a different byte length cannot misplace the cut. Errors keep the text of
+// earlier versions.
+func splitContentLine(line string) (name, rest string, err error) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return "", "", fmt.Errorf("bad format %v", strings.ToUpper(trimmed))
+	}
+	nameLen := nameEnd(trimmed)
+	if nameLen <= 0 || strings.IndexByte(trimmed[:nameLen], '=') >= 0 {
+		return "", "", fmt.Errorf("bad format %v", strings.ToUpper(trimmed))
+	}
+	return strings.ToUpper(trimmed[:nameLen]), trimmed[nameLen:], nil
+}
+
+// propertyValue returns the value of a content line given the text after its
+// name: everything after the first colon outside a quoted parameter value.
+// Parameters are ignored. Text with parameters but no such colon is returned
+// whole, as earlier versions passed it on.
+func propertyValue(rest string) (string, error) {
+	if rest[0] == ':' {
+		return rest[1:], nil
+	}
+	_, value, ok, err := splitParamsValue(rest[1:])
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return rest[1:], nil
+	}
+	return value, nil
+}
+
+// splitParamsValue splits "params:value" text at the first colon outside a
+// quoted parameter value (RFC 5545 section 3.1). ok is false when there is no
+// such colon; value is then the whole text.
+func splitParamsValue(s string) (params, value string, ok bool, err error) {
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			quoted = !quoted
+		case ':':
+			if !quoted {
+				return s[:i], s[i+1:], true, nil
+			}
+		}
+	}
+	if quoted {
+		return "", "", false, errUnterminatedQuote
+	}
+	return "", s, false, nil
+}
+
+// splitParams splits a parameter list at semicolons outside quoted values.
+func splitParams(s string) []string {
+	if strings.IndexByte(s, '"') < 0 {
+		return strings.Split(s, ";")
+	}
+	var params []string
+	quoted, start := false, 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			quoted = !quoted
+		case ';':
+			if !quoted {
+				params = append(params, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(params, s[start:])
+}
+
+// paramParts returns a parameter's upper-cased name and its unquoted value.
+// ok is false when the parameter has no name or no '='.
+func paramParts(param string) (name, value string, ok bool) {
+	eq := strings.IndexByte(param, '=')
+	if eq <= 0 {
+		return "", "", false
+	}
+	value = param[eq+1:]
+	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+		value = value[1 : len(value)-1]
+	} else if strings.IndexByte(value, '"') >= 0 {
+		return "", "", false
+	}
+	return strings.ToUpper(param[:eq]), value, true
+}
+
+// ruleText returns the RRULE value of rule-only input: a bare value, or a
+// single RRULE content line, which may carry parameters.
+func ruleText(line string) (string, error) {
+	trimmed := strings.TrimSpace(line)
+	nameLen := nameEnd(trimmed)
+	if nameLen <= 0 || strings.IndexByte(trimmed[:nameLen], '=') >= 0 ||
+		!strings.EqualFold(trimmed[:nameLen], "RRULE") {
+		return trimmed, nil
+	}
+	return propertyValue(trimmed[nameLen:])
 }

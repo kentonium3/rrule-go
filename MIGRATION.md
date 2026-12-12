@@ -1,8 +1,53 @@
 # Migration guide
 
 This guide covers releases that need action from consumers, newest first:
+[v1.12.0 calendar text](#v1120-calendar-text), the
 [v1.11.0 parsing changes](#v1110-parsing-rejects-non-conforming-rules) and the
 [v1.9.0 module path change](#v190-the-module-path-changes).
+
+## v1.12.0: calendar text
+
+Version v1.12.0 reads rule text as RFC 5545 content lines (see
+[Calendar text](docs/usage.md#calendar-text)). Most applications need no change;
+check these:
+
+- **Unkeyed `Parser` literals no longer compile.** `Parser` has a new `Resolver`
+  field, so `rrule.Parser{true}` fails to build. Write `rrule.Parser{Lenient: true}`.
+- **Three RFC 5545 rules now apply in both modes, `Parser{Lenient: true}`
+  included,** so some stored rules evaluate differently from v1.11.1:
+  - with a DATE DTSTART, BYHOUR, BYMINUTE and BYSECOND have no effect: the rule
+    evaluates as if they were absent (a DAILY rule gives each date at midnight
+    instead of at the selected times);
+  - in a set whose DTSTART has a time, a DATE EXDATE without a TZID excludes every
+    occurrence on that date, not only midnight;
+  - a line that starts with a space or tab continues the line before it, even a
+    line the set parser ignores.
+  To keep the old results, rewrite the stored text. For time parts, make
+  DTSTART a date-time at midnight in the same location and keep the BY parts; a
+  DATE UNTIL must then become a date-time too. With the `StrTo…` functions,
+  which parse in UTC:
+
+  ```text
+  DTSTART;VALUE=DATE:20270101
+  RRULE:FREQ=DAILY;BYHOUR=9,17;UNTIL=20270103
+  ```
+
+  becomes
+
+  ```text
+  DTSTART:20270101T000000Z
+  RRULE:FREQ=DAILY;BYHOUR=9,17;UNTIL=20270103T000000Z
+  ```
+
+  which gives 09:00 and 17:00 on 1 and 2 January, as v1.11.1 did. For a DATE
+  EXDATE, write the excluded instant as a date-time (`EXDATE:20260102T000000Z`);
+  for an indented line, remove the indentation.
+- **`Set.String()` writes DATE RDATE and EXDATE values as DATE.** Code that
+  compares the text with a stored copy sees `RDATE;VALUE=DATE:20260110` where
+  v1.11.1 wrote `RDATE:20260110T000000Z`.
+- **Some error texts changed** for input that was already rejected: a `VALUE`
+  other than DATE or DATE-TIME, and an unterminated quote. Do not match on error
+  text.
 
 ## v1.11.0: parsing rejects non-conforming rules
 
@@ -22,13 +67,14 @@ default parsing still accepts, which parses and evaluates exactly as before.
 ### Fall back to lenient parsing for stored rules
 
 `rrule.Parser{Lenient: true}` accepts every rule v1.10.0 accepted and evaluates it
-as v1.10.0 did. Parse strictly first, and fall back when the error is
+as v1.10.0 did, apart from the three RFC 5545 rules listed under
+[v1.12.0](#v1120-calendar-text). Parse strictly first, and fall back when the error is
 `ErrNonConformingRule`, so you can find and fix the stored rules that need it:
 
 ```go
 r, err := rrule.StrToRRule(stored)
 if errors.Is(err, rrule.ErrNonConformingRule) {
-	r, err = rrule.Parser{Lenient: true}.RRule(stored) // same result as v1.10.0
+	r, err = rrule.Parser{Lenient: true}.RRule(stored) // as v1.10.0, apart from the v1.12.0 exceptions
 	needsMigration = err == nil
 }
 if err != nil {
@@ -43,8 +89,8 @@ BYDAY to pick weekdays (RFC 5545 section 3.3.10)`.
 
 Handle an error from the lenient parse too. `ErrNonConformingRule` names only
 the first fault found; the same text can have another fault that v1.10.0 also
-rejected, such as a later invalid RDATE line in a set, or `BYSECOND=60`, which
-`NewRRule` limits to 59. In that case the lenient parse fails as well.
+rejected, such as a later invalid RDATE line in a set. In that case the lenient
+parse fails as well.
 
 ### Callers of the options functions: fall back on any error
 

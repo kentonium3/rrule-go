@@ -4,7 +4,6 @@ package rrule
 
 import (
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -20,17 +19,32 @@ var ErrNonConformingRule = errors.New("rule does not conform to RFC 5545")
 
 // Parser parses RFC 5545 rule text. The zero value rejects rule forms RFC 5545
 // forbids, as the StrTo* parse functions do. A Parser holds no state and is safe for
-// concurrent use.
+// concurrent use if its Resolver is.
+//
+// Since v1.12.0, Parser has a Resolver field, so unkeyed literals such as
+// Parser{true} no longer compile; keyed literals such as Parser{Lenient: true}
+// are unaffected.
 type Parser struct {
 	// Lenient accepts every rule form that v1.10.0 accepted and evaluates it
-	// exactly as v1.10.0 did, so stored rules can be loaded and migrated.
+	// as v1.10.0 did, so stored rules can be loaded and migrated. Since
+	// v1.12.0 three RFC 5545 rules apply in both modes: with a DATE DTSTART,
+	// BYHOUR, BYMINUTE and BYSECOND have no effect; a DATE EXDATE without a
+	// TZID excludes every occurrence on its date; and a line that starts with a
+	// space or tab continues the line before, even one the parser ignores.
 	Lenient bool
+
+	// Resolver, if set, maps TZID values that time.LoadLocation cannot load.
+	// Values that load are never passed to it. Output writes the TZID as read,
+	// so text printed from a resolved set parses back with the same resolver.
+	// Comparing two Parsers whose Resolvers hold a non-comparable type (such as
+	// a TZIDResolverFunc) panics, as for any interface comparison.
+	Resolver TZIDResolver
 }
 
 // ROption parses rule text into options, as StrToROptionInLocation does. Local
 // times in the text (such as UNTIL) are read in loc.
 func (p Parser) ROption(rfcString string, loc *time.Location) (*ROption, error) {
-	return strToROption(rfcString, loc, nil, p.Lenient)
+	return strToROption(rfcString, loc, nil, p.config())
 }
 
 // RRule parses rule text into an RRule, as StrToRRule does.
@@ -44,17 +58,22 @@ func (p Parser) RRule(rfcString string) (*RRule, error) {
 
 // RRuleSet parses a newline-separated rule set, as StrToRRuleSet does.
 func (p Parser) RRuleSet(s string) (*Set, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
+	lines := trimmedLines(s)
+	if len(lines) == 1 && lines[0] == "" {
 		return nil, errors.New("empty string")
 	}
-	return p.RRuleSetFromLines(strings.Split(s, "\n"), time.UTC)
+	return strSliceToRRuleSet(lines, time.UTC, p.config())
 }
 
 // RRuleSetFromLines parses a rule set given as lines, as StrSliceToRRuleSetInLoc
 // does. Local times without a time zone are read in defaultLoc.
 func (p Parser) RRuleSetFromLines(ss []string, defaultLoc *time.Location) (*Set, error) {
-	return strSliceToRRuleSet(ss, defaultLoc, p.Lenient)
+	return strSliceToRRuleSet(elementLines(ss), defaultLoc, p.config())
+}
+
+// config is the Parser's settings as the parse functions take them.
+func (p Parser) config() parseConfig {
+	return parseConfig{lenient: p.Lenient, resolver: p.Resolver}
 }
 
 // conformanceError reports a rule form RFC 5545 section 3.3.10 forbids.

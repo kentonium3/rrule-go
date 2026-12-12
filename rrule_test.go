@@ -150,8 +150,9 @@ func TestInvalidRRules(t *testing.T) {
 			wantErr: "bysecond must be between 0 and 59",
 		},
 		{
-			desc:    "Bysecond over",
-			rrule:   ROption{Freq: YEARLY, Bysecond: []int{60}},
+			desc: "Bysecond over",
+			// 60 is RFC 5545's leap second and is accepted since v1.12.0.
+			rrule:   ROption{Freq: YEARLY, Bysecond: []int{61}},
 			wantErr: "bysecond must be between 0 and 59",
 		},
 		{

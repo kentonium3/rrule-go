@@ -1,6 +1,6 @@
 # Supported boundaries and known limitations
 
-These describe the maintained v1.11.1 implementation. They are not a promise of
+These describe the maintained v1.12.0 implementation. They are not a promise of
 complete iCalendar component support. The [changelog](../CHANGELOG.md) owns
 release-specific corrections, and the [time-zone guide](timezones.md) explains
 date/time behavior.
@@ -8,10 +8,9 @@ date/time behavior.
 ## Representation and compatibility
 
 - Recurrence calculations use second precision; sub-second components are
-  truncated. `NewRRule` accepts BYSECOND 0–59, not leap-second value 60, although
-  RFC 5545 allows 60. The text parser accepts `BYSECOND=60`, so
-  `StrToROption("FREQ=MINUTELY;BYSECOND=60")` succeeds, but building an `RRule`
-  from it fails.
+  truncated. Go time has no leap second, so `BYSECOND=60`, which RFC 5545 allows,
+  is accepted but never occurs: a rule whose only BYSECOND value is 60 has no
+  occurrences. With a DATE DTSTART, BYSECOND is ignored altogether, 60 included.
 - Calendar iteration is bounded by year 9999. When UNTIL is omitted, the effective
   default is DTSTART plus the largest Go `time.Duration`, approximately 290 years.
   Use an explicit DTSTART and an appropriate COUNT or UNTIL for predictable work.
@@ -54,15 +53,33 @@ Rule conformance checks (RFC 5545 section 3.3.10) apply only to parsed text:
   text that default parsing rejects.
 - EXRULE lines are parsed leniently, as before, because EXRULE is ignored for
   evaluation.
-- Rule part names must be uppercase; `freq=daily` is rejected with
-  `unknown RRULE property: freq`, unchanged from earlier versions.
-- RFC 5545 says BYHOUR, BYMINUTE and BYSECOND must be ignored when DTSTART is a
-  DATE value. This package honours them, as v1.10.0 did: with
-  `DTSTART;VALUE=DATE:20270101` and `BYHOUR=9`, occurrences fall at 09:00 UTC.
 
-RDATE and EXDATE parsing accepts DATE and DATE-TIME values. DATE inputs become
-midnight instants in the applicable parsing location; do not assume their DATE
-lexical form is preserved during serialization. PERIOD values are not supported.
+Text is read as RFC 5545 content lines (see [Calendar text](usage.md#calendar-text)),
+but this package reads only the DTSTART, RRULE, EXRULE, RDATE and EXDATE
+properties of one component. It does not read VTIMEZONE: a TZID must be a zone
+`time.LoadLocation` can load, or one a `Parser.Resolver` maps. Other properties
+are ignored, together with their folded continuation lines (lines that start
+with a space or tab).
+`VALUE=PERIOD` RDATEs are rejected.
+
+RDATE and EXDATE accept DATE and DATE-TIME values. A DATE value becomes midnight
+in the applicable parsing location. Read without a TZID, it is written back as a
+DATE, and as an EXDATE it excludes every occurrence on its date. An RDATE is
+written as a DATE only when its midnight is midnight in the zone of the set's
+DTSTART, because a DATE reads back in that zone; otherwise (a DTSTART given inside
+the RRULE in another zone, or one changed with `DTStart`) it is written as a
+date-time in its own zone, as in earlier versions. If that zone has no loadable
+name, such as a fixed zone, the text does not parse back, as before. Read with a TZID
+it is written back as a midnight date-time, as in earlier versions. Dates added
+with `RDate`, `ExDate`, `SetRDates` or `SetExDates` are written as date-times.
+
+For a set read by a `Parser` or a `StrTo…` function, `Set.String()` text parses
+back to the same occurrences and text when the set has a DTSTART, prints
+non-empty text, and is parsed again with the same `Parser` (including its
+`Resolver`) and the same default location. A set built in code can print text
+that strict parsing rejects (see the conformance notes above). A set without a
+DTSTART is anchored when it is built, so only its text is stable.
+
 This package is a recurrence library, not a complete VCALENDAR event parser or
 an application scheduling/notification service.
 

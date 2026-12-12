@@ -9,7 +9,8 @@ import (
 
 // parseBenchCases are representative texts: a simple rule, a rule with many
 // BY parts, a DTSTART+RRULE pair and a five-line set. Each is valid in v1.10.0
-// and conforms to RFC 5545, so every mode parses it.
+// and conforms to RFC 5545, so every mode parses it. The cases marked
+// candidate-only use content-line forms added in v1.12.0.
 var parseBenchCases = []struct {
 	name, text string
 	set        bool
@@ -24,13 +25,20 @@ var parseBenchCases = []struct {
 		"EXDATE:20270103T090000Z",
 		"EXRULE:FREQ=WEEKLY;UNTIL=20270601T090000Z",
 	}, "\n"), true},
+	// Content-line forms v1.11.1 rejects (v1.12.0): they take the reader's
+	// slow path, so they are timed in the candidate only.
+	{"crlf-set", "DTSTART:20270101T090000Z\r\nRRULE:FREQ=DAILY;COUNT=30;BYHOUR=9,17\r\nEXDATE:20270103T090000Z", true},             // candidate-only
+	{"folded-set", "DTSTART:20270101T090000Z\r\nRRULE:FREQ=DAILY;COUNT=30;\r\n BYHOUR=9,17\r\nEXDATE:20270103T09\r\n 0000Z", true}, // candidate-only
+	{"lower-rule", "freq=weekly;byday=mo,we,fr;count=10", false},                                                                   // candidate-only
+	{"quoted-tzid", "DTSTART;TZID=\"America/New_York\":20270101T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=10", false},         // candidate-only
 }
 
-// BenchmarkParse times parsing in each mode. "default" uses the StrTo
-// functions, which exist in v1.10.0 too; lines marked candidate-only use
-// Parser and are removed to run this file in a v1.10.0 tree (see
-// docs/repro/09-parser-conformance in the kentonium3/rrule-go-dev development
-// repository).
+// BenchmarkParse times parsing in each mode: "default" uses the StrTo
+// functions and "lenient" uses Parser{Lenient: true}, which v1.11.0 added. To
+// run this file in an older tree, remove the lines marked candidate-only (the
+// input cases added in v1.12.0) and, for v1.10.0, the lenient mode (see
+// docs/repro/09-parser-conformance and docs/repro/12-calendar-text-interop
+// in the kentonium3/rrule-go-dev development repository).
 func BenchmarkParse(b *testing.B) {
 	type mode struct {
 		name string
@@ -41,9 +49,9 @@ func BenchmarkParse(b *testing.B) {
 		{"default",
 			func(s string) error { _, err := StrToRRule(s); return err },
 			func(s string) error { _, err := StrToRRuleSet(s); return err }},
-		{"lenient", // candidate-only
-			func(s string) error { _, err := Parser{Lenient: true}.RRule(s); return err },     // candidate-only
-			func(s string) error { _, err := Parser{Lenient: true}.RRuleSet(s); return err }}, // candidate-only
+		{"lenient",
+			func(s string) error { _, err := Parser{Lenient: true}.RRule(s); return err },
+			func(s string) error { _, err := Parser{Lenient: true}.RRuleSet(s); return err }},
 	}
 	for _, c := range parseBenchCases {
 		for _, m := range modes {

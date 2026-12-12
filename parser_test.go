@@ -237,12 +237,16 @@ func TestOptionsParsingChecksRanges(t *testing.T) {
 			t.Errorf("lenient RRule(%q) = %v, want %q", c.rule, err, c.msg)
 		}
 	}
-	// RFC 5545 allows a leap second; NewRRule's limit of 59 is unchanged.
+	// RFC 5545 allows a leap second. Since v1.12.0 NewRRule accepts it too
+	// in v1.12.0; 61 keeps the v1.10.0 text.
 	if _, err := StrToROption("FREQ=MINUTELY;BYSECOND=60"); err != nil {
 		t.Errorf("StrToROption BYSECOND=60: %v", err)
 	}
-	if _, err := StrToRRule("FREQ=MINUTELY;BYSECOND=60"); errText(err) != "bysecond must be between 0 and 59" {
-		t.Errorf("StrToRRule BYSECOND=60 = %v, want NewRRule's bysecond error", err)
+	if _, err := StrToRRule("FREQ=MINUTELY;BYSECOND=60"); err != nil {
+		t.Errorf("StrToRRule BYSECOND=60 = %v", err)
+	}
+	if _, err := StrToRRule("FREQ=MINUTELY;BYSECOND=61"); errText(err) != "bysecond must be between 0 and 59" {
+		t.Errorf("StrToRRule BYSECOND=61 = %v, want NewRRule's bysecond error", err)
 	}
 }
 
@@ -286,6 +290,9 @@ func TestMixedFaults(t *testing.T) {
 	if _, err := (Parser{Lenient: true}).RRuleSet(set); errText(err) != `invalid RRULE line "RRULE:FREQ=DAILY;BYMONTH=13": bymonth must be between 1 and 12` {
 		t.Errorf("lenient set of two RRULEs: %v", err)
 	}
+	// Until v1.11.1 the lenient parser then failed on BYSECOND=60. Since
+	// v1.12.0 NewRRule accepts the leap second, so the lenient
+	// parser builds the rule, which has no occurrences.
 	rule := "DTSTART:20270101T000000Z\nRRULE:FREQ=MINUTELY;BYSECOND=60;COUNT=0"
 	countMsg := "COUNT=0 is not allowed; COUNT must be a whole number of 1 or more, because DTSTART counts as the first occurrence" + rfcRef
 	if _, err := StrToROption(rule); errText(err) != countMsg || !errors.Is(err, ErrNonConformingRule) {
@@ -297,13 +304,13 @@ func TestMixedFaults(t *testing.T) {
 	if _, err := StrToRRule(rule); errText(err) != countMsg {
 		t.Errorf("default RRule: %v", err)
 	}
-	if _, err := (Parser{Lenient: true}).RRule(rule); errText(err) != "bysecond must be between 0 and 59" {
+	if r, err := (Parser{Lenient: true}).RRule(rule); err != nil || len(r.All()) != 0 {
 		t.Errorf("lenient RRule: %v", err)
 	}
 	if _, err := StrToRRuleSet(rule); !errors.Is(err, ErrNonConformingRule) {
 		t.Errorf("default set: %v", err)
 	}
-	if _, err := (Parser{Lenient: true}).RRuleSet(rule); errText(err) != `invalid RRULE line "RRULE:FREQ=MINUTELY;BYSECOND=60;COUNT=0": bysecond must be between 0 and 59` {
+	if s, err := (Parser{Lenient: true}).RRuleSet(rule); err != nil || len(s.All()) != 0 {
 		t.Errorf("lenient set: %v", err)
 	}
 }
@@ -327,10 +334,16 @@ func TestUnchangedPaths(t *testing.T) {
 	if got := occurrencesString(r); got != "2027-01-05T00:00:00Z,2027-02-05T00:00:00Z" {
 		t.Errorf("code-built WEEKLY with BYMONTHDAY: %s", got)
 	}
-	// C-005: part names stay case-sensitive in both modes.
+	// C-005 of v1.11.0 kept part names case-sensitive. v1.12.0 makes names
+	// and enumerated values case-insensitive in both modes (RFC 5545 section
+	// 2), so lower case now
+	// parses. An unknown name is still reported as written.
 	for _, p := range []Parser{{}, {Lenient: true}} {
-		if _, err := p.RRule("freq=daily"); errText(err) != "unknown RRULE property: freq" {
+		if _, err := p.RRule("freq=daily"); err != nil {
 			t.Errorf("lenient=%v lowercase: %v", p.Lenient, err)
+		}
+		if _, err := p.RRule("FREQ=DAILY;foo=1"); errText(err) != "unknown RRULE property: foo" {
+			t.Errorf("lenient=%v unknown lowercase: %v", p.Lenient, err)
 		}
 	}
 	// C-005: EXRULE is still not checked for conformance.
@@ -339,23 +352,23 @@ func TestUnchangedPaths(t *testing.T) {
 			t.Errorf("lenient=%v EXRULE: %v", p.Lenient, err)
 		}
 	}
-	// RFC 5545 says BYHOUR, BYMINUTE and BYSECOND with a
-	// DATE DTSTART "MUST be ignored". This release neither ignores nor rejects
-	// them: it keeps v1.10.0's behaviour (recorded from the v1.10.0 module), so
-	// changing it later is a deliberate decision.
+	// RFC 5545 says BYHOUR, BYMINUTE and BYSECOND with a DATE DTSTART "MUST be
+	// ignored". v1.11.0 kept v1.10.0's behaviour and honoured them; v1.12.0
+	// ignores them in both modes, so the occurrences are the
+	// dates at midnight.
 	for _, p := range []Parser{{}, {Lenient: true}} {
 		r, err := p.RRule("DTSTART;VALUE=DATE:20270101\nRRULE:FREQ=DAILY;BYHOUR=9;COUNT=2")
 		if err != nil {
 			t.Fatalf("lenient=%v DATE start: %v", p.Lenient, err)
 		}
-		if got := occurrencesString(r); got != "2027-01-01T09:00:00Z,2027-01-02T09:00:00Z" {
+		if got := occurrencesString(r); got != "2027-01-01T00:00:00Z,2027-01-02T00:00:00Z" {
 			t.Errorf("lenient=%v DATE start: %s", p.Lenient, got)
 		}
 		s, err := p.RRuleSet("DTSTART;VALUE=DATE:20270101\nRRULE:FREQ=DAILY;BYHOUR=9,17;BYMINUTE=30;COUNT=3")
 		if err != nil {
 			t.Fatalf("lenient=%v DATE start set: %v", p.Lenient, err)
 		}
-		if got := s.All(); len(got) != 3 || got[1].Format(time.RFC3339) != "2027-01-01T17:30:00Z" {
+		if got := s.All(); len(got) != 3 || got[1].Format(time.RFC3339) != "2027-01-02T00:00:00Z" {
 			t.Errorf("lenient=%v DATE start set: %v", p.Lenient, got)
 		}
 	}
