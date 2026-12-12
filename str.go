@@ -196,7 +196,9 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, cfg 
 	switch len(lines) {
 	case 1:
 		var err error
-		if rruleStr, err = ruleText(lines[0]); err != nil {
+		if rruleStr, err = ruleText(lines[0]); err == errNoColon {
+			return nil, err
+		} else if err != nil {
 			return nil, fmt.Errorf("RRULE: %v", err)
 		}
 	case 2:
@@ -209,8 +211,11 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, cfg 
 			case "DTSTART":
 				dtstartStr = rest[1:]
 			case "RRULE":
-				if rruleStr, err = propertyValue(rest); err != nil {
+				var hasColon bool
+				if rruleStr, hasColon, err = propertyValue(rest); err != nil {
 					return nil, fmt.Errorf("RRULE: %v", err)
+				} else if !hasColon {
+					return nil, errNoColon
 				}
 			default:
 				return nil, fmt.Errorf("expect DTSTART but: %s", name)
@@ -267,10 +272,10 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, cfg 
 		// RFC 5545 section 2: names and enumerated values are
 		// case-insensitive. Numeric values keep their text, so errors about
 		// them quote the input as written.
-		key := strings.ToUpper(written)
+		key := asciiUpper(written)
 		switch key {
 		case "FREQ", "WKST", "BYDAY", "UNTIL", "DTSTART":
-			value = strings.ToUpper(value)
+			value = asciiUpper(value)
 		}
 		if !lenient {
 			parts = append(parts, rulePart{key, value})
@@ -444,7 +449,7 @@ func strSliceToRRuleSet(lines []string, defaultLoc *time.Location, cfg parseConf
 
 		switch name {
 		case "RRULE":
-			value, err := propertyValue(rest)
+			value, hasColon, err := propertyValue(rest)
 			if err != nil {
 				return nil, fmt.Errorf("RRULE: %w", err)
 			}
@@ -456,10 +461,16 @@ func strSliceToRRuleSet(lines []string, defaultLoc *time.Location, cfg parseConf
 			if err != nil {
 				return nil, fmt.Errorf("invalid RRULE line %q: %w", line, err)
 			}
+			// Without a colon, the text after the name was read as the rule,
+			// as earlier versions did. Lenient parsing keeps that reading.
+			if !hasColon && !cfg.lenient {
+				return nil, fmt.Errorf("invalid RRULE line %q: %w", line,
+					&conformanceError{msg: "RRULE has no ':' before its value", section: "3.1"})
+			}
 
 			set.RRule(r)
 		case "EXRULE":
-			value, err := propertyValue(rest)
+			value, _, err := propertyValue(rest)
 			if err != nil {
 				return nil, fmt.Errorf("EXRULE: %v", err)
 			}
@@ -560,7 +571,7 @@ func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver) ([
 					tzid = v
 				}
 			case name == "VALUE":
-				if u := strings.ToUpper(v); u != "DATE-TIME" && u != "DATE" {
+				if u := asciiUpper(v); u != "DATE-TIME" && u != "DATE" {
 					// Callers name the property.
 					return nil, nil, unsupportedValueError{v}
 				}
@@ -570,7 +581,7 @@ func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver) ([
 			}
 		}
 	}
-	values := strings.Split(strings.ToUpper(value), ",")
+	values := strings.Split(asciiUpper(value), ",")
 	ts := make([]time.Time, len(values))
 	var parsed []*parsedTime
 	for i, datestr := range values {
@@ -646,7 +657,7 @@ func parseDtStart(str string, defaultLoc *time.Location, resolver TZIDResolver) 
 	if strings.IndexByte(value, ':') >= 0 {
 		return time.Time{}, nil, errors.New("DTSTART bad format")
 	}
-	value = strings.ToUpper(value)
+	value = asciiUpper(value)
 	loc, form := defaultLoc, timeFormFloating
 	declared, hasTZID, tzid := "", false, ""
 	if hasParams {
@@ -667,7 +678,7 @@ func parseDtStart(str string, defaultLoc *time.Location, resolver TZIDResolver) 
 					tzid = v
 				}
 			case name == "VALUE":
-				u := strings.ToUpper(v)
+				u := asciiUpper(v)
 				if u != "DATE" && u != "DATE-TIME" {
 					// Callers name the property.
 					return time.Time{}, nil, unsupportedValueError{v}
@@ -1197,7 +1208,7 @@ func elementLines(ss []string) []string {
 	return lines
 }
 
-// splitContentLine returns a content line's upper-cased property name and the
+// splitContentLine returns a content line's ASCII-upper-cased property name and the
 // text after it, which starts with ';' (parameters follow) or ':' (the value
 // follows). The name is cut from the line as read, so a name whose upper case
 // has a different byte length cannot misplace the cut. Errors keep the text of
@@ -1211,25 +1222,50 @@ func splitContentLine(line string) (name, rest string, err error) {
 	if nameLen <= 0 || strings.IndexByte(trimmed[:nameLen], '=') >= 0 {
 		return "", "", fmt.Errorf("bad format %v", strings.ToUpper(trimmed))
 	}
-	return strings.ToUpper(trimmed[:nameLen]), trimmed[nameLen:], nil
+	return asciiUpper(trimmed[:nameLen]), trimmed[nameLen:], nil
 }
 
 // propertyValue returns the value of a content line given the text after its
 // name: everything after the first colon outside a quoted parameter value.
-// Parameters are ignored. Text with parameters but no such colon is returned
-// whole, as earlier versions passed it on.
-func propertyValue(rest string) (string, error) {
+// Parameters are ignored. Text with parameters but no such colon has no value
+// (RFC 5545 section 3.1): it is returned whole with hasColon false, so callers
+// can apply the reading of earlier versions or reject it.
+func propertyValue(rest string) (value string, hasColon bool, err error) {
 	if rest[0] == ':' {
-		return rest[1:], nil
+		return rest[1:], true, nil
 	}
 	_, value, ok, err := splitParamsValue(rest[1:])
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if !ok {
-		return rest[1:], nil
+		return rest[1:], false, nil
 	}
-	return value, nil
+	return value, true, nil
+}
+
+// errNoColon is the error of v1.11.1 for single-rule text whose RRULE line
+// has no colon before its value.
+var errNoColon = errors.New("wrong format")
+
+// asciiUpper upper-cases ASCII letters only. RFC 5545 names and enumerated
+// values are case-insensitive for US-ASCII letters (RFC 5234 section 2.3);
+// strings.ToUpper would also turn U+0131 into I and U+017F into S.
+func asciiUpper(s string) string {
+	i := 0
+	for i < len(s) && (s[i] < 'a' || s[i] > 'z') {
+		i++
+	}
+	if i == len(s) {
+		return s
+	}
+	b := []byte(s)
+	for ; i < len(b); i++ {
+		if 'a' <= b[i] && b[i] <= 'z' {
+			b[i] -= 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // splitParamsValue splits "params:value" text at the first colon outside a
@@ -1287,7 +1323,7 @@ func paramParts(param string) (name, value string, ok bool) {
 	} else if strings.IndexByte(value, '"') >= 0 {
 		return "", "", false
 	}
-	return strings.ToUpper(param[:eq]), value, true
+	return asciiUpper(param[:eq]), value, true
 }
 
 // ruleText returns the RRULE value of rule-only input: a bare value, or a
@@ -1296,8 +1332,12 @@ func ruleText(line string) (string, error) {
 	trimmed := strings.TrimSpace(line)
 	nameLen := nameEnd(trimmed)
 	if nameLen <= 0 || strings.IndexByte(trimmed[:nameLen], '=') >= 0 ||
-		!strings.EqualFold(trimmed[:nameLen], "RRULE") {
+		asciiUpper(trimmed[:nameLen]) != "RRULE" {
 		return trimmed, nil
 	}
-	return propertyValue(trimmed[nameLen:])
+	value, hasColon, err := propertyValue(trimmed[nameLen:])
+	if err == nil && !hasColon {
+		return "", errNoColon
+	}
+	return value, err
 }

@@ -9,7 +9,8 @@ import (
 
 // ErrNonConformingRule is wrapped by errors from the conformance checks that
 // Parser{Lenient: true} skips: rule text that RFC 5545 section 3.3.10 forbids
-// and that earlier versions accepted. Errors earlier versions already returned
+// and that earlier versions accepted, and an RRULE line in set text with no
+// colon before its value (section 3.1). Errors earlier versions already returned
 // keep their text and do not wrap it, and neither do the value-range errors
 // that ROption and the StrToROption functions now report (they keep NewRRule's
 // text). It reports the first such fault; other faults in the same text, such
@@ -77,7 +78,15 @@ func (p Parser) config() parseConfig {
 }
 
 // conformanceError reports a rule form RFC 5545 section 3.3.10 forbids.
-type conformanceError struct{ msg string }
+// conformanceError names the RFC 5545 section a rule breaks: 3.3.10 unless
+// section is set.
+type conformanceError struct{ msg, section string }
 
-func (e *conformanceError) Error() string { return e.msg + " (RFC 5545 section 3.3.10)" }
+func (e *conformanceError) Error() string {
+	section := e.section
+	if section == "" {
+		section = "3.3.10"
+	}
+	return e.msg + " (RFC 5545 section " + section + ")"
+}
 func (e *conformanceError) Unwrap() error { return ErrNonConformingRule }
