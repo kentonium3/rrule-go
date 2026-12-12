@@ -2,15 +2,10 @@
   "compared": {
     "rfc": "RFC 5545",
     "dateutil": "python-dateutil 4.0.0",
-    "rrulego": "rrule-go v1.11.1",
-    "checked": "2026-12-08"
+    "rrulego": "rrule-go v1.12.0",
+    "checked": "2026-12-12"
   },
   "milestones": [
-    {
-      "key": "1.12.0",
-      "number": 6,
-      "title": "Calendar-text interoperability"
-    },
     {
       "key": "1.13.0",
       "number": 7,
@@ -93,11 +88,9 @@
             "note": "Parsing accepts it; iteration fails (second must be in 0..59)"
           },
           "rrulego": {
-            "status": "no",
-            "note": "Parser accepts it; NewRRule rejects it"
-          },
-          "planned": "1.12.0",
-          "planNote": "design decision pending"
+            "status": "yes",
+            "note": "Accepted; second 60 never occurs, because Go time has no leap second"
+          }
         },
         {
           "feature": "Reject COUNT with UNTIL",
@@ -149,10 +142,8 @@
             "status": "yes"
           },
           "rrulego": {
-            "status": "no",
-            "note": "Rejected: unknown RRULE property"
-          },
-          "planned": "1.12.0"
+            "status": "yes"
+          }
         },
         {
           "feature": "Year 0 to 9999",
@@ -203,11 +194,9 @@
             "note": "Honoured: gives 09:00"
           },
           "rrulego": {
-            "status": "no",
-            "note": "Honoured: gives 09:00 UTC"
-          },
-          "planned": "1.12.0",
-          "planNote": "design decision pending"
+            "status": "yes",
+            "note": "Ignored: gives midnight"
+          }
         },
         {
           "feature": "Times in a daylight-saving gap",
@@ -233,10 +222,8 @@
             "note": "The zone is dropped; times come back without a zone"
           },
           "rrulego": {
-            "status": "no",
-            "note": "Error: unknown time zone"
-          },
-          "planned": "1.12.0"
+            "status": "yes"
+          }
         },
         {
           "feature": "TZID Go or Python cannot load",
@@ -248,10 +235,9 @@
             "note": "tzids mapping argument; names containing spaces, such as Windows names, fail to parse"
           },
           "rrulego": {
-            "status": "no",
-            "note": "No resolver hook"
-          },
-          "planned": "1.12.0"
+            "status": "yes",
+            "note": "Parser.Resolver maps the name to a location"
+          }
         },
         {
           "feature": "VTIMEZONE definitions",
@@ -292,10 +278,9 @@
             "note": "RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight"
           },
           "rrulego": {
-            "status": "partial",
-            "note": "Read as midnight; written back as DATE-TIME"
-          },
-          "planned": "1.12.0"
+            "status": "yes",
+            "note": "Read and written back as DATE; a DATE EXDATE excludes its whole date"
+          }
         },
         {
           "feature": "RDATE as PERIOD",
@@ -355,10 +340,8 @@
             "note": "unfold=True; CRLF accepted"
           },
           "rrulego": {
-            "status": "no",
-            "note": "CRLF and folds rejected"
-          },
-          "planned": "1.12.0"
+            "status": "yes"
+          }
         },
         {
           "feature": "Ignore unknown parameters",
@@ -370,10 +353,8 @@
             "note": "Error: unsupported parm"
           },
           "rrulego": {
-            "status": "no",
-            "note": "Error: unsupported parameter"
-          },
-          "planned": "1.12.0"
+            "status": "yes"
+          }
         },
         {
           "feature": "Write a rule as text",
@@ -397,10 +378,9 @@
             "note": "rruleset has no text form"
           },
           "rrulego": {
-            "status": "partial",
-            "note": "Set.String(); DATE EXDATE becomes DATE-TIME"
-          },
-          "planned": "1.12.0"
+            "status": "yes",
+            "note": "Set.String(); a parsed set with a DTSTART reads back to the same occurrences"
+          }
         }
       ]
     },

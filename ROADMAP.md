@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: December 8, 2026
+Last updated: December 12, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
@@ -10,8 +10,8 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
-| [1.12.0](https://github.com/kentonium3/rrule-go/milestone/6) | Calendar-text interoperability | Parse rule text as calendar applications export it: CRLF line endings, folded and indented lines, parameters the RFC says to ignore, quoted TZID values, and case-insensitive names and values. A caller-supplied resolver for TZIDs that Go cannot load, such as Windows zone names. `Set.String()` output that always parses back. RDATE and EXDATE DATE values kept as DATE. Two RFC behaviors to settle in design: ignoring BYHOUR, BYMINUTE and BYSECOND when DTSTART is a DATE, and accepting the leap second `BYSECOND=60` throughout. | Next |
-| [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) | Everyday query and copy APIs | Retrieve up to N occurrences after a time without restarting iteration. Count occurrences and test whether a time is one. Copy or revise a rule safely, so that changing one rule, or adding it to a `Set`, never alters another. | Planned |
+| [1.12.0](https://github.com/kentonium3/rrule-go/milestone/6) | Calendar-text interoperability | Parse rule text as calendar applications export it: CRLF line endings, folded and indented lines, parameters the RFC says to ignore, quoted TZID values, and case-insensitive names and values. A caller-supplied resolver for TZIDs that Go cannot load, such as Windows zone names. `Set.String()` output that always parses back. RDATE and EXDATE DATE values kept as DATE. Two RFC behaviors to settle in design: ignoring BYHOUR, BYMINUTE and BYSECOND when DTSTART is a DATE, and accepting the leap second `BYSECOND=60` throughout. | Released in v1.12.0 |
+| [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) | Everyday query and copy APIs | Retrieve up to N occurrences after a time without restarting iteration. Count occurrences and test whether a time is one. Copy or revise a rule safely, so that changing one rule, or adding it to a `Set`, never alters another. | Next |
 | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3) | Composition and larger extensions | Candidate work that needs user examples and design first; see below. A major version will mark a deliberate compatibility boundary, not merely new features. | Needs design |
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.

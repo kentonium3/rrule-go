@@ -7,6 +7,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-12
+
 ### Added
 
 - **`Parser.Resolver` maps TZID names that Go cannot load.** Calendar clients
@@ -72,7 +74,7 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 - **Migration: unkeyed `Parser` literals no longer compile.** `Parser` has a new
   field, so `rrule.Parser{true}` fails to build; write
   `rrule.Parser{Lenient: true}`. Keyed literals and the zero value are unaffected.
-  The [migration guide](MIGRATION.md#v1120-calendar-text) lists the changes that
+  The [migration guide](https://github.com/kentonium3/rrule-go/blob/main/MIGRATION.md#v1120-calendar-text) lists the changes that
   can alter results for stored rules.
 
 ### Fixed
@@ -309,7 +311,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...main
+[1.12.0]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/kentonium3/rrule-go/compare/v1.9.0...v1.10.0
