@@ -7,6 +7,18 @@
 > [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545) is the reference for how rules behave. Where
 > the original code or python-dateutil differs from it, this fork follows the RFC.
 
+## Changes in v1.12.1
+
+A patch release with two fixes to v1.12.0's parsing. Names and values fold ASCII
+letters only, as RFC 5545 requires, so `FREQ=DAıLY` (with a dotless `ı`) is no
+longer read as `FREQ=DAILY`. An RRULE line without a colon, such as
+`RRULE;FREQ=DAILY`, is rejected again by the single-rule functions, and by default
+set parsing as non-conforming; `Parser{Lenient: true}` still reads it in set text.
+See the [changelog](CHANGELOG.md#1121---2026-12-12) and the
+[migration guide](MIGRATION.md#v1121-case-folding-and-rrule-lines-without-a-colon).
+
+[v1.12.1 is released](https://github.com/kentonium3/rrule-go/releases/tag/v1.12.1).
+
 ## Changes in v1.12.0
 
 Rule and set text is read as calendar applications export it: CRLF line endings,
@@ -116,7 +128,7 @@ Since v1.9.0, import `github.com/kentonium3/rrule-go` (package name `rrule`).
 Install the latest release:
 
 ```bash
-go get github.com/kentonium3/rrule-go@v1.12.0
+go get github.com/kentonium3/rrule-go@v1.12.1
 go mod tidy
 ```
 

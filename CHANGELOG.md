@@ -7,6 +7,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-12
+
 ### Changed
 
 - **Set parsing rejects an RRULE line without a colon by default.** RFC 5545
@@ -15,7 +17,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   `invalid RRULE line "RRULE;FREQ=DAILY": RRULE has no ':' before its value (RFC 5545 section 3.1)`,
   which wraps `ErrNonConformingRule`. `Parser{Lenient: true}` reads the line as
   earlier versions did, so the documented fallback to lenient parsing keeps
-  stored rules working.
+  stored rules working; see the
+  [migration guide](https://github.com/kentonium3/rrule-go/blob/main/MIGRATION.md#v1121-case-folding-and-rrule-lines-without-a-colon).
 
 ### Fixed
 
@@ -338,7 +341,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...main
+[1.12.1]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...v1.11.0
