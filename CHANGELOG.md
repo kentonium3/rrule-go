@@ -7,6 +7,36 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-12
+
+### Changed
+
+- **Set parsing rejects an RRULE line without a colon by default.** RFC 5545
+  section 3.1 requires a colon before the value. `StrToRRuleSet`,
+  `Parser.RRuleSet` and the other set functions now return
+  `invalid RRULE line "RRULE;FREQ=DAILY": RRULE has no ':' before its value (RFC 5545 section 3.1)`,
+  which wraps `ErrNonConformingRule`. `Parser{Lenient: true}` reads the line as
+  earlier versions did, so the documented fallback to lenient parsing keeps
+  stored rules working; see the
+  [migration guide](https://github.com/kentonium3/rrule-go/blob/main/MIGRATION.md#v1121-case-folding-and-rrule-lines-without-a-colon).
+
+### Fixed
+
+- **Only ASCII letters fold to upper case.** v1.12.0 used Unicode case mapping,
+  which turns `ı` (U+0131) into `I` and `ſ` (U+017F) into `S`, so
+  `FREQ=DAıLY` was read as `FREQ=DAILY` and `TZıD` as `TZID`. RFC 5545 names and
+  enumerated values are case-insensitive for ASCII letters only. Such text is
+  again an unknown name or value: a rule part or value is rejected
+  (`undefined frequency: DAıLY`), and a property or parameter is ignored, as
+  v1.12.0 ignores any unknown one. ASCII text in any case parses as in v1.12.0.
+  A rejected value with other non-ASCII letters is printed as written
+  (`undefined frequency: é`, not `É`).
+- **An RRULE line without a colon is rejected again by `StrToRRule`,
+  `StrToROption`, `Parser.RRule` and `Parser.ROption`.** v1.12.0 read
+  `RRULE;FREQ=DAILY;COUNT=2` as a rule there; it fails with `wrong format`, as in
+  v1.11.1, in both parsing modes. The same holds for such a line inside an RRULE
+  value in set text (`RRULE:RRULE;FREQ=DAILY`), which v1.12.0 also accepted.
+
 ## [1.12.0] - 2026-12-12
 
 ### Added
@@ -311,7 +341,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...main
+[1.12.1]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...v1.11.0

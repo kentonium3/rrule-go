@@ -5,6 +5,19 @@ This guide covers releases that need action from consumers, newest first:
 [v1.11.0 parsing changes](#v1110-parsing-rejects-non-conforming-rules) and the
 [v1.9.0 module path change](#v190-the-module-path-changes).
 
+## v1.12.1: case folding and RRULE lines without a colon
+
+Default set parsing now rejects an RRULE line with no colon before its value, such
+as `RRULE;FREQ=DAILY;COUNT=2`, with an error that wraps `ErrNonConformingRule`.
+Earlier versions read it as `RRULE:FREQ=DAILY;COUNT=2`. If you store such text,
+fall back to `Parser{Lenient: true}` as described under v1.11.0, or rewrite it with
+the colon. The single-rule functions reject it in both modes, as v1.11.1 did.
+
+Names and values with the letters `ı` (U+0131) or `ſ` (U+017F) no longer read as
+keywords. No calendar client writes them. An error that prints a rejected value
+with other non-ASCII letters now shows them as written (`undefined frequency: é`
+instead of `É`).
+
 ## v1.12.0: calendar text
 
 Version v1.12.0 reads rule text as RFC 5545 content lines (see

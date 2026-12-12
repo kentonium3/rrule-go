@@ -60,7 +60,8 @@ through it.
 Since v1.12.0 the parse functions and `Parser` read rule text as RFC 5545 content
 lines, in both modes, so text from a CalDAV client needs no cleaning first. They
 accept CRLF, LF and bare-CR line endings, folded lines (a line break followed by
-one space or tab), names and enumerated values in any case, quoted parameter
+one space or tab), names and enumerated values in any ASCII case (since v1.12.1,
+non-ASCII letters never fold to a keyword), quoted parameter
 values, and DTSTART, RDATE and EXDATE parameters other than `TZID` and `VALUE`,
 which are ignored:
 
