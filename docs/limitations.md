@@ -76,7 +76,8 @@ with `RDate`, `ExDate`, `SetRDates` or `SetExDates` are written as date-times.
 For a set read by a `Parser` or a `StrTo…` function, `Set.String()` text parses
 back to the same occurrences and text when the set has a DTSTART, prints
 non-empty text, and is parsed again with the same `Parser` (including its
-`Resolver`) and the same default location. A set built in code can print text
+`Resolver`) and the same default location, except for the DATE RDATE in a zone
+without a loadable name described above. A set built in code can print text
 that strict parsing rejects (see the conformance notes above). A set without a
 DTSTART is anchored when it is built, so only its text is stable.
 

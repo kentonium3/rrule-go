@@ -61,7 +61,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-
 | Feature | RFC 5545 | python-dateutil | rrule-go | Planned |
 | --- | --- | --- | --- | --- |
 | RDATE and EXDATE as DATE-TIME | Required | Yes | Yes |  |
-| RDATE and EXDATE as DATE<br>VALUE=DATE | Required | Partial: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight | Yes: Read and written back as DATE; a DATE EXDATE excludes its whole date |  |
+| RDATE and EXDATE as DATE<br>VALUE=DATE | Required | Partial: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight | Yes: Written back as DATE when read without a TZID (an RDATE only while its zone matches the DTSTART's); such a DATE EXDATE excludes its whole date |  |
 | RDATE as PERIOD<br>VALUE=PERIOD | Required | No | No | Not planned |
 | Several RRULEs in one set | Undefined (SHOULD NOT) | Yes: Union of all rules | No: Last rule wins | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 | EXRULE | Removed in 5545 (was in RFC 2445) | Yes: Evaluated | No: Parsed, then ignored | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
@@ -73,7 +73,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-
 | Folded lines and CRLF<br>§3.1 content lines | Required | Yes: unfold=True; CRLF accepted | Yes |  |
 | Ignore unknown parameters<br>DTSTART;X-FOO=1\:… | Must ignore | No: Error\: unsupported parm | Yes |  |
 | Write a rule as text | — | Yes: str(rrule) | Yes: String() |  |
-| Write a whole set as text that parses back | — | No: rruleset has no text form | Yes: Set.String(); a parsed set with a DTSTART reads back to the same occurrences |  |
+| Write a whole set as text that parses back | — | No: rruleset has no text form | Yes: Set.String(); a parsed set with a DTSTART reads back with the same Parser and default location, apart from zones with no loadable name |  |
 
 ## Querying (library API, not in the RFC)
 

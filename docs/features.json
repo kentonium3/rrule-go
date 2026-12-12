@@ -279,7 +279,7 @@
           },
           "rrulego": {
             "status": "yes",
-            "note": "Read and written back as DATE; a DATE EXDATE excludes its whole date"
+            "note": "Written back as DATE when read without a TZID (an RDATE only while its zone matches the DTSTART's); such a DATE EXDATE excludes its whole date"
           }
         },
         {
@@ -379,7 +379,7 @@
           },
           "rrulego": {
             "status": "yes",
-            "note": "Set.String(); a parsed set with a DTSTART reads back to the same occurrences"
+            "note": "Set.String(); a parsed set with a DTSTART reads back with the same Parser and default location, apart from zones with no loadable name"
           }
         }
       ]

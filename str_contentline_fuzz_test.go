@@ -148,8 +148,10 @@ func fuzzAccepted(result string) bool { return strings.HasPrefix(result, "ok ") 
 
 // fuzzOccurrences gives the first ten occurrences of a set with no RRULE.
 // A rule is not evaluated: a mutated rule whose BY parts never match scans
-// to the end of time even with a COUNT (a known limit, docs/issues/03), so
-// rules' occurrences are compared by the corpus round-trip test instead.
+// to the end of time even with a COUNT (a known limit; see "Search cost and
+// materialization" in docs/limitations.md), so rules' occurrences are compared
+// by the corpus round-trip test in the kentonium3/rrule-go-dev development
+// repository instead.
 func fuzzOccurrences(s *Set) string {
 	if s.GetRRule() != nil {
 		return "rule"

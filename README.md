@@ -12,8 +12,9 @@
 Rule and set text is read as calendar applications export it: CRLF line endings,
 folded lines, case-insensitive names and values, ignored unknown parameters and
 quoted TZID values. A new `Parser.Resolver` maps TZID names Go cannot load, such as
-Windows zone names, to a location. DATE RDATE and EXDATE values stay DATE, and a
-DATE EXDATE excludes every occurrence on its date. As RFC 5545 requires, BYHOUR,
+Windows zone names, to a location. RDATE and EXDATE values read as DATE without a
+TZID are written back as DATE (an RDATE only while its zone matches the DTSTART's),
+and such a DATE EXDATE excludes every occurrence on its date. As RFC 5545 requires, BYHOUR,
 BYMINUTE and BYSECOND are ignored with a DATE DTSTART, and `BYSECOND=60` is
 accepted. These three rules apply in lenient parsing too. Write
 `Parser{Lenient: true}`, not `Parser{true}`. See the
