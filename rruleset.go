@@ -15,6 +15,11 @@ type Set struct {
 	rrule       *RRule
 	rdate       []time.Time
 	exdate      []time.Time
+	// rdateParsed and exdateParsed hold how each parsed value was written,
+	// for output and DATE matching. Each is nil or as long as its partner;
+	// entries for values set in code are nil.
+	rdateParsed  []*parsedTime
+	exdateParsed []*parsedTime
 }
 
 // Recurrence returns a slice of all the recurrence rules for a set
@@ -30,14 +35,91 @@ func (set *Set) Recurrence() []string {
 		res = append(res, fmt.Sprintf("RRULE:%s", set.rrule.OrigOptions.RRuleString()))
 	}
 
-	for _, item := range set.rdate {
-		res = append(res, fmt.Sprintf("RDATE%s", timeToRFCDatetimeStr(item)))
+	for i, item := range set.rdate {
+		res = append(res, "RDATE"+set.dateValueString(item, parsedAt(set.rdateParsed, i), false))
 	}
 
-	for _, item := range set.exdate {
-		res = append(res, fmt.Sprintf("EXDATE%s", timeToRFCDatetimeStr(item)))
+	for i, item := range set.exdate {
+		res = append(res, "EXDATE"+set.dateValueString(item, parsedAt(set.exdateParsed, i), true))
 	}
 	return res
+}
+
+func parsedAt(ps []*parsedTime, i int) *parsedTime {
+	if i < len(ps) {
+		return ps[i]
+	}
+	return nil
+}
+
+// dateValueString writes an RDATE or EXDATE value. A DATE value read without
+// a TZID is written as DATE. A local time in a zone a TZIDResolver supplied,
+// whether named on the value or inherited as a floating value from a resolved
+// DTSTART, is written with the TZID as read, so the text parses back with the
+// same resolver. Everything else, UTC values included, is written as earlier
+// versions did. Metadata is used only while it still describes the stored
+// time.
+//
+// A DATE value is read back in the zone of the DTSTART written before it. An
+// EXDATE matches by civil date, so its zone does not matter. An RDATE keeps
+// DATE only when midnight on its date in the DTSTART's zone is the same
+// instant; otherwise (an inline DTSTART in another zone, or one set in code)
+// it is written in its own zone as earlier versions did, which keeps its date
+// for DATE EXDATE matching. As before, a zone without a loadable name (a fixed
+// zone, say) does not read back from that form.
+func (set *Set) dateValueString(t time.Time, p *parsedTime, exdate bool) string {
+	if p.valid(t) {
+		tzid := p.tzid
+		if p.form == timeFormFloating && set.parsedStart != nil && set.parsedStart.tzid != "" &&
+			p.location == set.parsedStart.location {
+			tzid = set.parsedStart.tzid
+		}
+		switch {
+		case p.form == timeFormDate && !p.hasTZID:
+			if exdate || set.dtstart.IsZero() || set.readsBackAsDate(t, p) {
+				return ";VALUE=DATE:" + p.nominal.utc().Format(DateFormat)
+			}
+		case tzid != "" && p.form != timeFormUTC:
+			return ";TZID=" + tzidParam(tzid) + ":" + p.nominal.utc().Format(LocalDateTimeFormat)
+		}
+	}
+	return timeToRFCDatetimeStr(t)
+}
+
+// readsBackAsDate reports whether a DATE RDATE, written as DATE, reads back
+// as the stored instant with the same civil date (which DATE EXDATEs match
+// on): midnight on its date in the DTSTART's zone. A date skipped in either
+// zone normalizes to another date and does not qualify.
+func (set *Set) readsBackAsDate(t time.Time, p *parsedTime) bool {
+	loc := set.dtstart.Location()
+	if t.Location() == loc {
+		return true
+	}
+	m := time.Date(p.nominal.year, p.nominal.month, p.nominal.day, 0, 0, 0, 0, loc)
+	y, mo, d := m.Date()
+	ty, tmo, td := t.Date()
+	return m.Equal(t) && y == ty && mo == tmo && d == td
+}
+
+// affectsOutput reports whether an RDATE or EXDATE value's metadata can
+// change what dateValueString writes or what isDateOnly reports: a DATE value
+// without a TZID, a floating value (which may inherit a resolved DTSTART
+// zone) or a value in a zone a TZIDResolver supplied. A UTC value or a value
+// in a loaded zone is written the same without it.
+func (p *parsedTime) affectsOutput() bool {
+	return p.form == timeFormDate && !p.hasTZID || p.form == timeFormFloating || p.tzid != ""
+}
+
+// isDateOnly reports a DATE value read without a TZID: as an EXDATE it
+// excludes every occurrence on its civil date (RFC 5545 section 3.8.5.1).
+func isDateOnly(t time.Time, p *parsedTime) bool {
+	return p.valid(t) && p.form == timeFormDate && !p.hasTZID
+}
+
+type civilDate struct {
+	year  int
+	month time.Month
+	day   int
 }
 
 // DTStart sets dtstart property for set.
@@ -81,12 +163,24 @@ func (set *Set) GetRRule() *RRule {
 // RDate include the given datetime instance in the recurrence set generation.
 // It will be truncated to second precision.
 func (set *Set) RDate(rdate time.Time) {
+	set.rDate(rdate, nil)
+}
+
+// rDate adds an RDATE with how it was written.
+func (set *Set) rDate(rdate time.Time, p *parsedTime) {
+	if p != nil && set.rdateParsed == nil {
+		set.rdateParsed = make([]*parsedTime, len(set.rdate), len(set.rdate)+1)
+	}
 	set.rdate = append(set.rdate, rdate.Truncate(time.Second))
+	if set.rdateParsed != nil {
+		set.rdateParsed = append(set.rdateParsed, p)
+	}
 }
 
 // SetRDates sets explicitly added dates (rdates) in the set.
 // It will be truncated to second precision.
 func (set *Set) SetRDates(rdates []time.Time) {
+	set.rdateParsed = nil
 	set.rdate = make([]time.Time, 0, len(rdates))
 	for _, rdate := range rdates {
 		set.rdate = append(set.rdate, rdate.Truncate(time.Second))
@@ -103,12 +197,24 @@ func (set *Set) GetRDate() []time.Time {
 // even if some inclusive rrule or rdate matches them.
 // It will be truncated to second precision.
 func (set *Set) ExDate(exdate time.Time) {
+	set.exDate(exdate, nil)
+}
+
+// exDate adds an EXDATE with how it was written.
+func (set *Set) exDate(exdate time.Time, p *parsedTime) {
+	if p != nil && set.exdateParsed == nil {
+		set.exdateParsed = make([]*parsedTime, len(set.exdate), len(set.exdate)+1)
+	}
 	set.exdate = append(set.exdate, exdate.Truncate(time.Second))
+	if set.exdateParsed != nil {
+		set.exdateParsed = append(set.exdateParsed, p)
+	}
 }
 
 // SetExDates sets explicitly excluded dates (exdates) in the set.
 // It will be truncated to second precision.
 func (set *Set) SetExDates(exdates []time.Time) {
+	set.exdateParsed = nil
 	set.exdate = make([]time.Time, 0, len(exdates))
 	for _, exdate := range exdates {
 		set.exdate = append(set.exdate, exdate.Truncate(time.Second))
@@ -153,7 +259,24 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 	}
 	sort.Sort(genItemSlice(rlist))
 
-	exdate := append([]time.Time(nil), set.exdate...)
+	// DATE EXDATEs read without a TZID match by civil date; the others match
+	// exact instants, as before.
+	var exdate []time.Time
+	var exDays map[civilDate]bool
+	if set.exdateParsed == nil {
+		exdate = append(exdate, set.exdate...)
+	} else {
+		for i, t := range set.exdate {
+			if p := set.exdateParsed[i]; isDateOnly(t, p) {
+				if exDays == nil {
+					exDays = map[civilDate]bool{}
+				}
+				exDays[civilDate{p.nominal.year, p.nominal.month, p.nominal.day}] = true
+			} else {
+				exdate = append(exdate, t)
+			}
+		}
+	}
 	sort.Sort(timeSlice(exdate))
 	addGenList(&exlist, timeSliceIterator(exdate))
 	sort.Sort(genItemSlice(exlist))
@@ -172,6 +295,15 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 			}
 			sort.Sort(genItemSlice(rlist))
 			if !haveLast || !lastdt.Equal(dt) {
+				// A DATE EXDATE excludes this representation of the instant
+				// only; an equal instant from another source, whose civil
+				// date is allowed, still gets its own check.
+				if exDays != nil {
+					y, m, d := dt.Date()
+					if exDays[civilDate{y, m, d}] {
+						continue
+					}
+				}
 				for len(exlist) != 0 && exlist[0].dt.Before(dt) {
 					exlist[0].dt, ok = exlist[0].gen()
 					if !ok {

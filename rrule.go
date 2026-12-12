@@ -135,6 +135,9 @@ type RRule struct {
 	bysecond                []int
 	byeaster                []int
 	timeset                 []time.Time
+	// empty marks a rule with no occurrences: its BYSECOND held only the
+	// leap second 60, which never occurs (RFC 5545 section 3.3.10).
+	empty bool
 }
 
 // NewRRule construct a new RRule instance
@@ -149,11 +152,29 @@ func NewRRule(arg ROption) (*RRule, error) {
 func buildRRule(arg ROption) RRule {
 	r := RRule{}
 	r.OrigOptions = arg
+	// RFC 5545 section 3.3.10: with a DATE DTSTART, BYHOUR, BYMINUTE and
+	// BYSECOND "MUST NOT be specified" and "MUST be ignored". They are left
+	// out of evaluation only; OrigOptions and String() keep them.
+	if parsed := arg.parsedStart(); parsed != nil && parsed.form == timeFormDate {
+		arg.Byhour, arg.Byminute, arg.Bysecond = nil, nil, nil
+	}
 	// Time components expand into occurrence candidates, so repeated values
 	// must not consume COUNT or shift a BYSETPOS selection.
 	arg.Byhour = uniqueInts(arg.Byhour)
 	arg.Byminute = uniqueInts(arg.Byminute)
 	arg.Bysecond = uniqueInts(arg.Bysecond)
+	// BYSECOND=60 is a valid leap second, but civil time here has none, so it
+	// never occurs; time.Date would turn it into the next minute.
+	if len(arg.Bysecond) > 0 {
+		seconds := arg.Bysecond[:0:0]
+		for _, s := range arg.Bysecond {
+			if s != 60 {
+				seconds = append(seconds, s)
+			}
+		}
+		r.empty = len(seconds) == 0
+		arg.Bysecond = seconds
+	}
 	// FREQ default to YEARLY
 	r.freq = arg.Freq
 
@@ -286,14 +307,15 @@ func uniqueInts(values []int) []int {
 // as going outside these bounds trivially will never have any dates. This can catch
 // obvious user error.
 func validateBounds(arg ROption) error {
-	return validateRanges(arg, 59)
+	return validateRanges(arg, 60)
 }
 
 // validateRanges is validateBounds with the largest BYSECOND value as a
-// parameter: NewRRule allows 59; the text parser allows RFC 5545's 60.
+// parameter. NewRRule and the text parser both allow RFC 5545's leap second
+// 60 since v1.12.0.
 func validateRanges(arg ROption, maxSecond int) error {
-	// The messages keep v1.10.0's text. BYSECOND reports "0 and 59" even where
-	// the text parser accepts the leap second 60, as earlier versions did.
+	// The messages keep v1.10.0's text. BYSECOND reports "0 and 59" although
+	// the leap second 60 is accepted, as earlier versions did.
 	if err := checkRange(arg.Bysecond, "bysecond", 0, maxSecond, 59, false); err != nil {
 		return err
 	}
@@ -1222,6 +1244,9 @@ func (s *reusingRemainSlice) Pop() (ret time.Time, ok bool) {
 
 // Iterator return an iterator for RRule
 func (r *RRule) Iterator() Next {
+	if r.empty {
+		return func() (time.Time, bool) { return time.Time{}, false }
+	}
 	return r.newIterator().next
 }
 

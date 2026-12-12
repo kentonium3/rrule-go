@@ -1,0 +1,4 @@
+go test fuzz v1
+string("EXRUL\n E:UNTIL")
+uint16(807)
+byte('A')

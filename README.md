@@ -7,6 +7,22 @@
 > [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545) is the reference for how rules behave. Where
 > the original code or python-dateutil differs from it, this fork follows the RFC.
 
+## Changes in v1.12.0
+
+Rule and set text is read as calendar applications export it: CRLF line endings,
+folded lines, case-insensitive names and values, ignored unknown parameters and
+quoted TZID values. A new `Parser.Resolver` maps TZID names Go cannot load, such as
+Windows zone names, to a location. RDATE and EXDATE values read as DATE without a
+TZID are written back as DATE (an RDATE only while its zone matches the DTSTART's),
+and such a DATE EXDATE excludes every occurrence on its date. As RFC 5545 requires, BYHOUR,
+BYMINUTE and BYSECOND are ignored with a DATE DTSTART, and `BYSECOND=60` is
+accepted. These three rules apply in lenient parsing too. Write
+`Parser{Lenient: true}`, not `Parser{true}`. See the
+[changelog](CHANGELOG.md#1120---2026-12-12), [Calendar text](docs/usage.md#calendar-text)
+and the [migration guide](MIGRATION.md#v1120-calendar-text).
+
+[v1.12.0 is released](https://github.com/kentonium3/rrule-go/releases/tag/v1.12.0).
+
 ## Changes in v1.11.1
 
 A patch release with two fixes. A rule whose DTSTART is in year 0 no longer panics
@@ -100,7 +116,7 @@ Since v1.9.0, import `github.com/kentonium3/rrule-go` (package name `rrule`).
 Install the latest release:
 
 ```bash
-go get github.com/kentonium3/rrule-go@v1.11.1
+go get github.com/kentonium3/rrule-go@v1.12.0
 go mod tidy
 ```
 

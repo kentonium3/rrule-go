@@ -37,6 +37,10 @@ type parsedTime struct {
 	nominal  civilFields
 	location *time.Location
 	snapshot time.Time
+	// hasTZID records that a TZID parameter was read; tzid is its value as
+	// read, kept only when a TZIDResolver supplied the location.
+	hasTZID bool
+	tzid    string
 }
 type parseMetadata struct{ dtstart, until *parsedTime }
 

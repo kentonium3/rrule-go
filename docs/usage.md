@@ -31,8 +31,10 @@ fmt.Println(errors.Is(err, rrule.ErrNonConformingRule))
 ```
 
 `rrule.Parser{Lenient: true}` accepts every rule v1.10.0 accepted and evaluates it
-as v1.10.0 did. Use it to load stored rules that were written before v1.11.0, and
-fall back to it only when the strict error is `ErrNonConformingRule`:
+as v1.10.0 did, apart from three RFC 5545 rules that v1.12.0 applies in both modes
+(see [Calendar text](#calendar-text) and the [changelog](../CHANGELOG.md)). Use it
+to load stored rules that were written before v1.11.0, and fall back to it only
+when the strict error is `ErrNonConformingRule`:
 
 ```go
 r, err := rrule.StrToRRule(stored)
@@ -45,13 +47,88 @@ The lenient parse can still fail: the sentinel names only the first fault, and t
 text may have another one. `Parser` has the methods `ROption`, `RRule`, `RRuleSet`
 and `RRuleSetFromLines`, matching `StrToROptionInLocation`, `StrToRRule`,
 `StrToRRuleSet` and `StrSliceToRRuleSetInLoc`. A `Parser` holds no state and is safe
-for concurrent use. `StrToROption` and `StrToROptionInLocation` also report value
+for concurrent use if its `Resolver` is. `StrToROption` and `StrToROptionInLocation` also report value
 range errors such as `bymonth must be between 1 and 12`, which do not wrap the
 sentinel; see [MIGRATION.md](../MIGRATION.md#callers-of-the-options-functions-fall-back-on-any-error).
 
 In a rule set, a failing RRULE line is reported as
 `invalid RRULE line "<line>": <cause>`, wrapping the cause, so `errors.Is` works
 through it.
+
+## Calendar text
+
+Since v1.12.0 the parse functions and `Parser` read rule text as RFC 5545 content
+lines, in both modes, so text from a CalDAV client needs no cleaning first. They
+accept CRLF, LF and bare-CR line endings, folded lines (a line break followed by
+one space or tab), names and enumerated values in any case, quoted parameter
+values, and DTSTART, RDATE and EXDATE parameters other than `TZID` and `VALUE`,
+which are ignored:
+
+```go
+set, err := rrule.Parser{}.RRuleSet("DTSTART;TZID=\"America/New_York\":20260101T090000\r\n" +
+	"rrule:freq=weekly;byday=mo,\r\n we;count=4\r\n")
+fmt.Println(set.String())
+// DTSTART;TZID=America/New_York:20260101T090000
+// RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=MO,WE
+```
+
+### Zone names Go cannot load
+
+Clients may name a zone that `time.LoadLocation` does not know, such as the
+Windows name `Eastern Standard Time` or a name defined by the calendar's own
+VTIMEZONE. Without help, parsing fails with `unknown time zone`. Give the `Parser`
+a `Resolver` that maps such names to a location:
+
+```go
+windows := map[string]string{"Eastern Standard Time": "America/New_York"}
+p := rrule.Parser{Resolver: rrule.TZIDResolverFunc(func(name string) (*time.Location, error) {
+	if iana, ok := windows[name]; ok {
+		return time.LoadLocation(iana)
+	}
+	return nil, fmt.Errorf("unknown Windows zone %q", name)
+})}
+set, err := p.RRuleSet("DTSTART;TZID=Eastern Standard Time:20260101T090000\nRRULE:FREQ=DAILY;COUNT=2")
+fmt.Println(set.String())
+// DTSTART;TZID=Eastern Standard Time:20260101T090000
+// RRULE:FREQ=DAILY;COUNT=2
+fmt.Println(set.All())
+// [2026-01-01 09:00:00 -0500 EST 2026-01-02 09:00:00 -0500 EST]
+```
+
+The resolver is called only for names that `time.LoadLocation` cannot load.
+`String()` writes the TZID as it was read, quoted if it contains `;`, `:` or `,`,
+so the text parses back with the same resolver. If the resolver fails, the error
+names the TZID and both causes:
+`DTSTART: TZID "Pacific Standard Time": unknown time zone Pacific Standard Time; resolver: unknown Windows zone "Pacific Standard Time"`.
+`ExampleParser_resolver` in the package documentation runs this example.
+
+### DATE values
+
+An RDATE or EXDATE written as a DATE, without a TZID, is written back as a DATE
+(an RDATE only while its midnight is midnight in the zone of the set's DTSTART, in
+which a DATE reads back; otherwise it is written as a date-time in its own zone):
+
+```go
+set, _ := rrule.StrToRRuleSet("DTSTART;VALUE=DATE:20260101\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE;VALUE=DATE:20260102")
+fmt.Println(set.String())
+// DTSTART;VALUE=DATE:20260101
+// RRULE:FREQ=DAILY;COUNT=3
+// EXDATE;VALUE=DATE:20260102
+```
+
+When DTSTART has a time, a DATE EXDATE excludes every occurrence on that date, in
+the occurrence's own time zone:
+
+```go
+set, _ := rrule.StrToRRuleSet("DTSTART:20260101T090000Z\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE;VALUE=DATE:20260102")
+fmt.Println(set.All())
+// [2026-01-01 09:00:00 +0000 UTC 2026-01-03 09:00:00 +0000 UTC]
+```
+
+With a DATE DTSTART, BYHOUR, BYMINUTE and BYSECOND have no effect (RFC 5545
+section 3.3.10): `DTSTART;VALUE=DATE:20260101` with `RRULE:FREQ=DAILY;BYHOUR=9`
+gives occurrences at midnight. With a DATE-TIME DTSTART, `BYSECOND=60`, a leap second, is
+accepted and never occurs, because Go time has no second 60.
 
 ## Handle errors
 

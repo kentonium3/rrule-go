@@ -7,6 +7,85 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-12
+
+### Added
+
+- **`Parser.Resolver` maps TZID names that Go cannot load.** Calendar clients
+  write zone names such as `Eastern Standard Time` or a name defined by their own
+  VTIMEZONE. Set `rrule.Parser{Resolver: …}` to a `TZIDResolver`, or wrap a
+  function with `TZIDResolverFunc`, to map such a name to a `*time.Location`. A
+  name that `time.LoadLocation` loads is never passed to the resolver. `String()`
+  writes a resolved TZID as it was read, quoted when it contains `;`, `:` or `,`,
+  so the text parses back with the same resolver. Without a resolver, an unknown
+  zone fails as before ([milestone 1.12.0](https://github.com/kentonium3/rrule-go/milestone/6)).
+
+### Changed
+
+- **Rule text is read as RFC 5545 content lines, in both parsing modes.** Text
+  that calendar clients send now parses without cleaning by the caller
+  ([milestone 1.12.0](https://github.com/kentonium3/rrule-go/milestone/6)):
+  - CRLF, LF and bare-CR line endings;
+  - folded lines: a line break followed by one space or tab joins the next line
+    to the one before;
+  - property, parameter and rule-part names, and the values of `FREQ`, `WKST`,
+    `BYDAY`, `VALUE` and the `T` and `Z` of date-times, in any case
+    (`freq=daily` is `FREQ=DAILY`; TZID values keep their case);
+  - parameters on DTSTART, RDATE and EXDATE other than `TZID` and `VALUE`,
+    including `X-` parameters, and parameters on an RRULE line, are ignored;
+  - quoted parameter values, such as `TZID="America/New_York"`; `;`, `:` and `,`
+    inside the quotes do not split the line.
+- **`BYSECOND=60` is accepted and never occurs.** RFC 5545 allows 60 for a leap
+  second, which Go time cannot represent. `NewRRule` and both parsing modes now
+  accept it; a rule whose BYSECOND list is only 60 has no occurrences, and
+  `BYSECOND=0,60` gives the occurrences of `BYSECOND=0`. With a DATE DTSTART,
+  BYSECOND is ignored altogether (see below), 60 included. Values above 60 are
+  still rejected.
+- **DATE RDATE and EXDATE values are written as DATE.** A value read as
+  `RDATE;VALUE=DATE:20260110` (without a TZID) is now written back by
+  `Set.String()` in that form instead of as a midnight date-time, so it reads back
+  as a DATE value. An RDATE whose midnight differs from midnight in the set's
+  DTSTART zone (for example beside a DTSTART given inside the RRULE in another
+  zone) is still written as a date-time in its own zone, as before, because a
+  DATE would read back in the DTSTART's zone. Values added
+  with `RDate`, `ExDate`, `SetRDates` or `SetExDates` are written as before.
+- **With a DATE DTSTART, BYHOUR, BYMINUTE and BYSECOND have no effect**, as RFC
+  5545 section 3.3.10 requires. `DTSTART;VALUE=DATE:20270101` with
+  `RRULE:FREQ=DAILY;BYHOUR=9` now gives occurrences at midnight, not 09:00; the
+  parts are still written back by `String()`. This applies to
+  `Parser{Lenient: true}` too: it is one of the named exceptions to Lenient
+  evaluating stored rules exactly as v1.10.0 did.
+- **A date-only EXDATE excludes every occurrence on that date.** In a set whose
+  DTSTART has a time, `EXDATE;VALUE=DATE:20260102` (without a TZID) used to
+  exclude only the instant midnight; it now excludes every occurrence, from the
+  RRULE or an RDATE, whose date in its own time zone is 2026-01-02 (RFC 5545
+  section 3.8.5.1). An EXDATE with a time, or a DATE EXDATE with a TZID, still
+  excludes one instant. This also applies to `Parser{Lenient: true}`.
+- **An indented line after an ignored line is joined to it.** A line that starts
+  with a space or tab is a folded continuation of the line before (RFC 5545
+  section 3.1), even when that line is a property the set parser ignores. Set text
+  that relied on such a line being read on its own now loses it. This also
+  applies to `Parser{Lenient: true}`.
+- **New error texts for input that was already rejected:** an unterminated quote
+  in a parameter value (`DTSTART: unterminated quoted parameter value`), a
+  `VALUE` other than DATE or DATE-TIME (`RDATE: unsupported VALUE=PERIOD`), and
+  resolver failures (`TZID "<name>": …; resolver: …` and
+  `TZID "<name>": resolver returned no location`).
+- **Migration: unkeyed `Parser` literals no longer compile.** `Parser` has a new
+  field, so `rrule.Parser{true}` fails to build; write
+  `rrule.Parser{Lenient: true}`. Keyed literals and the zero value are unaffected.
+  The [migration guide](https://github.com/kentonium3/rrule-go/blob/main/MIGRATION.md#v1120-calendar-text) lists the changes that
+  can alter results for stored rules.
+
+### Fixed
+
+- **Set text with a non-ASCII property name no longer panics.** A property name
+  that grows in bytes when upper-cased (for example one starting with `ɐ`) made
+  `StrToRRuleSet`, `StrSliceToRRuleSet`, `Parser.RRuleSet`,
+  `Parser.RRuleSetFromLines` and the two-line DTSTART+RRULE form of `ROption` panic
+  with a slice bounds error. Such a line is now read like any other unknown
+  property. A single RRULE value was not affected.
+
 ## [1.11.1] - 2026-12-07
 
 ### Fixed
@@ -232,7 +311,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...main
+[1.12.0]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/kentonium3/rrule-go/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/kentonium3/rrule-go/compare/v1.9.0...v1.10.0
