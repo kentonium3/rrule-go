@@ -67,6 +67,7 @@ func main() {
 	t("count+until lenient", rsl("DTSTART:20270101T090000Z\nRRULE:FREQ=DAILY;COUNT=2;UNTIL=20270105T000000Z"))
 	t("byweekno+monthly", rr("FREQ=MONTHLY;BYWEEKNO=2;COUNT=1"))
 	t("byday ordinal weekly", rr("FREQ=WEEKLY;BYDAY=1MO;COUNT=1"))
+	t("bymonthday+weekly", rr("FREQ=WEEKLY;BYMONTHDAY=3;COUNT=1"))
 	t("lowercase", rr("freq=daily;count=1"))
 	t("x-name part", rr("FREQ=DAILY;COUNT=1;X-FOO=1"))
 	t("folded", rs("DTSTART:20270101T090000Z\r\nRRULE:FREQ=DAILY;\r\n COUNT=2"))
@@ -145,6 +146,19 @@ func main() {
 	t("date dtstart exdate DATE", rs("DTSTART;VALUE=DATE:20270101\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE;VALUE=DATE:20270102"))
 	t("date dtstart rdate DATE", rs("DTSTART;VALUE=DATE:20270101\nRRULE:FREQ=DAILY;COUNT=1\nRDATE;VALUE=DATE:20270110"))
 	t("tzids", rs("DTSTART;TZID=XZone:20270101T090000\nRRULE:FREQ=DAILY;COUNT=1"))
+	t("tzids resolver", func() (interface{}, error) {
+		p := rrule.Parser{Resolver: rrule.TZIDResolverFunc(func(name string) (*time.Location, error) {
+			if name == "Eastern Standard Time" {
+				return ny, nil
+			}
+			return nil, fmt.Errorf("no mapping for %q", name)
+		})}
+		r, err := p.RRuleSet("DTSTART;TZID=\"Eastern Standard Time\":20270101T090000\nRRULE:FREQ=DAILY;COUNT=1")
+		if err != nil {
+			return nil, err
+		}
+		return r.All(), nil
+	})
 	t("utc instants for dst probes", func() (interface{}, error) {
 		var out []string
 		for _, o := range []rrule.ROption{

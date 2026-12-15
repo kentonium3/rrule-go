@@ -2,8 +2,8 @@
   "compared": {
     "rfc": "RFC 5545",
     "dateutil": "python-dateutil 4.0.0",
-    "rrulego": "rrule-go v1.12.0",
-    "checked": "2026-12-12"
+    "rrulego": "rrule-go v1.12.1",
+    "checked": "2026-12-15"
   },
   "milestones": [
     {
@@ -88,9 +88,11 @@
             "note": "Parsing accepts it; iteration fails (second must be in 0..59)"
           },
           "rrulego": {
-            "status": "yes",
+            "status": "partial",
             "note": "Accepted; second 60 never occurs, because Go time has no leap second"
-          }
+          },
+          "planned": "none",
+          "planNote": "a concrete need can reopen it"
         },
         {
           "feature": "Reject COUNT with UNTIL",
@@ -142,7 +144,8 @@
             "status": "yes"
           },
           "rrulego": {
-            "status": "yes"
+            "status": "yes",
+            "note": "ASCII letters only, as the RFC requires, since v1.12.1"
           }
         },
         {
@@ -293,7 +296,8 @@
           "rrulego": {
             "status": "no"
           },
-          "planned": "none"
+          "planned": "exploratory",
+          "planNote": "milestone not yet chosen"
         },
         {
           "feature": "Several RRULEs in one set",

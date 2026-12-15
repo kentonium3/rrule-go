@@ -15,6 +15,10 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.
 
+**Planned, milestone not yet chosen:** RDATE values of type PERIOD ([§3.8.5.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.2)). The period's start becomes an occurrence, and `Set.String()` writes the value back as PERIOD ([#34](https://github.com/kentonium3/rrule-go/issues/34)).
+
+**Not planned:** the leap second `BYSECOND=60`. Rules with it are accepted, but second 60 never occurs, because Go's `time` package has no leap seconds. A concrete need can reopen this.
+
 ## Needs design before scheduling
 
 - **Several rules in one schedule.** `Set` holds one inclusion rule, and assigning another replaces it. A composition API could merge independent schedules into one ordered stream with exclusions, which is python-dateutil's largest remaining advantage. RFC 5545 leaves several RRULE properties in one component undefined ([§3.8.5.3](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.3)), so this would be an application-level extension. Open questions: a new type or an additive API, how each component keeps its own DTSTART, COUNT, UNTIL and time zone, what is copied or shared, and how composite schedules are serialized.
