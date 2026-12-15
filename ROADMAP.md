@@ -10,7 +10,7 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
-| [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) | Everyday query and copy APIs | Retrieve up to N occurrences after a time without restarting iteration. Count occurrences and test whether a time is one. Copy or revise a rule safely, so that changing one rule, or adding it to a `Set`, never alters another. Stop an iteration or a range query that is in progress, for example when a request is cancelled or a deadline passes ([#38](https://github.com/kentonium3/rrule-go/issues/38)). | Next |
+| [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) | Everyday query and copy APIs | Retrieve up to N occurrences after a time without restarting iteration ([#42](https://github.com/kentonium3/rrule-go/issues/42)). Count occurrences ([#43](https://github.com/kentonium3/rrule-go/issues/43)) and test whether a time is one ([#44](https://github.com/kentonium3/rrule-go/issues/44)). Copy or revise a rule safely, so that changing one rule, or adding it to a `Set`, never alters another ([#45](https://github.com/kentonium3/rrule-go/issues/45)). Stop an iteration or a range query that is in progress, for example when a request is cancelled or a deadline passes ([#38](https://github.com/kentonium3/rrule-go/issues/38)). Stop at UNTIL in every time zone, not only UTC ([#46](https://github.com/kentonium3/rrule-go/issues/46)). | Next |
 | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3) | Composition and larger extensions | Candidate work that needs user examples and design first; see below. A major version will mark a deliberate compatibility boundary, not merely new features. | Needs design |
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.
@@ -49,6 +49,7 @@ Recreating Go's time zone facilities, or full python-dateutil parity, is not a g
 
 ## Released
 
+- **v1.12.2** ([GHSA-3v97-p5xq-873w](https://github.com/kentonium3/rrule-go/security/advisories/GHSA-3v97-p5xq-873w)): one call to `Next` no longer builds a whole period of a dense rule, which could take gigabytes of memory.
 - **v1.12.1:** only ASCII letters fold to upper case, and an RRULE line without a colon is rejected again (`Parser{Lenient: true}` keeps the earlier reading in sets).
 - **v1.12.0** ([milestone 1.12.0](https://github.com/kentonium3/rrule-go/milestone/6)): rule and set text is read as calendar applications export it, `Parser.Resolver` maps TZIDs Go cannot load, `Set.String()` output parses back, and RDATE and EXDATE DATE values stay DATE.
 - **v1.11.1** ([#27](https://github.com/kentonium3/rrule-go/issues/27), [#28](https://github.com/kentonium3/rrule-go/issues/28)): a rule starting in year 0 iterates for every frequency, and one `RRule` or `Set` can be iterated from several goroutines without a data race.
