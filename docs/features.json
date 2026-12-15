@@ -2,7 +2,7 @@
   "compared": {
     "rfc": "RFC 5545",
     "dateutil": "python-dateutil 4.0.0",
-    "rrulego": "rrule-go v1.12.1",
+    "rrulego": "rrule-go v1.12.2",
     "checked": "2026-12-15"
   },
   "milestones": [

@@ -7,6 +7,26 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.12.2] - 2026-12-15
+
+### Security
+
+- **One call to `Next` no longer buffers a whole period of a dense rule**
+  ([GHSA-3v97-p5xq-873w](https://github.com/kentonium3/rrule-go/security/advisories/GHSA-3v97-p5xq-873w)).
+  A rule without BYSETPOS that selects many days and clock times per period,
+  such as `FREQ=YEARLY` with every BYMONTH, BYMONTHDAY, BYHOUR, BYMINUTE and
+  BYSECOND value, made the first `Next` build every occurrence of the year
+  (about 2.5 GB). The iterator now returns each occurrence as it is produced.
+  This affects `RRule.Iterator`, `All`, `Between`, `Before`, `After` and every
+  `Set` query. The occurrences one iterator holds no longer grow with the
+  period: usually one, and never more than one, plus the instants of one
+  skipped DST interval (up to 86,400, for a whole skipped day in an IANA zone),
+  plus one per BYSETPOS value.
+  Occurrences and `String()` output are unchanged. An iterator reads its rule as
+  it goes: after `RRule.DTStart`, `RRule.Until` or `Set.DTStart` (or `Set.RRule`,
+  which can reset the given rule's DTSTART), an iterator of that rule or set that
+  is still in use gives unspecified results; create a new one.
+
 ## [1.12.1] - 2026-12-12
 
 ### Changed
@@ -341,7 +361,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.2...main
+[1.12.2]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...v1.12.2
 [1.12.1]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/kentonium3/rrule-go/compare/v1.11.0...v1.11.1

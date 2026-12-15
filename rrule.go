@@ -659,6 +659,13 @@ type rIterator struct {
 	// segments built from them live only for one period.
 	window, later []windowRank
 	segments      []rankSegment
+	// expanding reports that a period without BYSETPOS is prepared and its
+	// expansion paused once an occurrence was ready; dayPos and clockPos name
+	// the next candidate, and filtered keeps the day filter's result for the
+	// sub-daily advance. One Next call therefore never buffers a whole period.
+	expanding        bool
+	dayPos, clockPos int
+	filtered         bool
 }
 
 func (iterator *rIterator) generate() {
@@ -666,8 +673,30 @@ func (iterator *rIterator) generate() {
 		return
 	}
 
-	r := iterator.ii.rrule
 	for iterator.remain.Len() == 0 {
+		if !iterator.expanding {
+			if iterator.prepare() {
+				return
+			}
+		}
+		if iterator.expanding {
+			if iterator.expand() || iterator.expanding {
+				// Ended, or paused with an occurrence in remain.
+				return
+			}
+		}
+		if iterator.advance() {
+			return
+		}
+	}
+}
+
+// prepare starts the period at the cursor: it builds and filters the day set,
+// and either selects the BYSETPOS instants or arms the resumable expansion. It
+// reports whether iteration ended.
+func (iterator *rIterator) prepare() bool {
+	r := iterator.ii.rrule
+	{
 		// UTC civil midnight bounds every candidate in this period. Other
 		// locations retain the existing path: local midnight may normalize
 		// backwards across a timezone transition.
@@ -681,7 +710,7 @@ func (iterator *rIterator) generate() {
 			periodStart := time.Date(iterator.year, month, day, 0, 0, 0, 0, time.UTC)
 			if periodStart.After(r.until) {
 				iterator.exhaust()
-				return
+				return true
 			}
 		}
 		// Get dayset with the right frequency
@@ -713,6 +742,8 @@ func (iterator *rIterator) generate() {
 				filtered = true
 			}
 		}
+
+		iterator.filtered = filtered
 
 		// BYSETPOS ranks the period's distinct instants, without expanding the
 		// day-timeset Cartesian product. A day profile is reused for subdaily
@@ -758,35 +789,65 @@ func (iterator *rIterator) generate() {
 			sort.Slice(selected, func(i, j int) bool { return selected[i].t.Before(selected[j].t) })
 			for _, c := range selected {
 				if iterator.offer(c.t, c.shifted) {
-					return
+					return true
 				}
 			}
 		} else {
-			for _, day := range dayset {
-				if !day.Defined {
-					continue
-				}
-				p := iterator.civilDay(day.Int)
-				for _, clock := range iterator.timeset {
-					if iterator.offer(r.civilCandidate(p, nominalClock(clock))) {
-						return
-					}
-				}
+			iterator.expanding = true
+			iterator.dayPos, iterator.clockPos = 0, 0
+		}
+	}
+	return false
+}
+
+// expand offers the paused period's candidates, day by day and clock by clock
+// in the order the whole-period loop used, and pauses as soon as remain holds
+// an occurrence. offer, emit and release see the same calls in the same order
+// as before; emit never reads remain, so interleaving Pop changes nothing. It
+// reports whether iteration ended; expanding is cleared at the period's end.
+func (iterator *rIterator) expand() bool {
+	r := iterator.ii.rrule
+	for ; iterator.dayPos < len(iterator.dayset); iterator.dayPos, iterator.clockPos = iterator.dayPos+1, 0 {
+		day := iterator.dayset[iterator.dayPos]
+		if !day.Defined || iterator.clockPos >= len(iterator.timeset) {
+			continue
+		}
+		p := iterator.civilDay(day.Int)
+		for iterator.clockPos < len(iterator.timeset) {
+			clock := iterator.timeset[iterator.clockPos]
+			iterator.clockPos++
+			if iterator.offer(r.civilCandidate(p, nominalClock(clock))) {
+				iterator.expanding = false
+				return true
+			}
+			if iterator.remain.Len() != 0 {
+				return false
 			}
 		}
+	}
+	iterator.expanding = false
+	return false
+}
+
+// advance moves the cursor to the next period and releases the pending gap
+// instants no later candidate can precede. It reports whether iteration ended.
+func (iterator *rIterator) advance() bool {
+	r := iterator.ii.rrule
+	filtered := iterator.filtered
+	{
 		// Handle frequency and interval
 		fixday := false
 		if r.freq == YEARLY {
 			if r.interval > MAXYEAR-iterator.year {
 				iterator.exhaust()
-				return
+				return true
 			}
 			iterator.year += r.interval
 			iterator.ii.rebuild(iterator.year, iterator.month)
 		} else if r.freq == MONTHLY {
 			if r.interval > (MAXYEAR-iterator.year)*12+12-int(iterator.month) {
 				iterator.exhaust()
-				return
+				return true
 			}
 			months := int(iterator.month) - 1 + r.interval
 			iterator.year += months / 12
@@ -797,7 +858,7 @@ func (iterator *rIterator) generate() {
 			// Bound the interval before multiplying, retaining week alignment.
 			if r.interval > (iterator.daysRemaining()+offset)/7 {
 				iterator.exhaust()
-				return
+				return true
 			}
 			iterator.day += r.interval*7 - offset
 			iterator.weekday = r.wkst
@@ -805,7 +866,7 @@ func (iterator *rIterator) generate() {
 		} else if r.freq == DAILY {
 			if r.interval > iterator.daysRemaining() {
 				iterator.exhaust()
-				return
+				return true
 			}
 			iterator.day += r.interval
 			fixday = true
@@ -818,12 +879,12 @@ func (iterator *rIterator) generate() {
 			for attempts := 0; ; attempts++ {
 				if attempts == 24 {
 					iterator.exhaust()
-					return
+					return true
 				}
 				hour, ok := iterator.advanceClock(r.interval, 24, iterator.hour)
 				if !ok {
 					iterator.exhaust()
-					return
+					return true
 				}
 				iterator.hour = hour
 				fixday = true
@@ -841,12 +902,12 @@ func (iterator *rIterator) generate() {
 			for attempts := 0; ; attempts++ {
 				if attempts == 1440 {
 					iterator.exhaust()
-					return
+					return true
 				}
 				minute, ok := iterator.advanceClock(r.interval, 1440, iterator.hour*60+iterator.minute)
 				if !ok {
 					iterator.exhaust()
-					return
+					return true
 				}
 				iterator.hour, iterator.minute = minute/60, minute%60
 				fixday = true
@@ -865,12 +926,12 @@ func (iterator *rIterator) generate() {
 			for attempts := 0; ; attempts++ {
 				if attempts == 86400 {
 					iterator.exhaust()
-					return
+					return true
 				}
 				second, ok := iterator.advanceClock(r.interval, 86400, iterator.hour*3600+iterator.minute*60+iterator.second)
 				if !ok {
 					iterator.exhaust()
-					return
+					return true
 				}
 				iterator.hour, iterator.minute, iterator.second = second/3600, second/60%60, second%60
 				fixday = true
@@ -893,7 +954,7 @@ func (iterator *rIterator) generate() {
 						iterator.year++
 						if iterator.year > MAXYEAR {
 							iterator.exhaust()
-							return
+							return true
 						}
 					}
 					daysinmonth = daysIn(iterator.month, iterator.year)
@@ -904,9 +965,10 @@ func (iterator *rIterator) generate() {
 		// The cursor now names the next period generated. Release every pending
 		// instant that no candidate from it, or any later period, can precede.
 		if len(iterator.pending) != 0 && iterator.release(iterator.frontier()) {
-			return
+			return true
 		}
 	}
+	return false
 }
 
 // frontier is a lower bound on any instant a later period can produce: the
