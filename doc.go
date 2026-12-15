@@ -15,4 +15,10 @@
 // iterate, guard it with a lock such as a sync.RWMutex: hold the write lock while
 // calling a setter, and hold the read lock for a whole query, or for as long as
 // an iterator is being consumed.
+//
+// An iterator reads its rule as it goes. After RRule.DTStart, RRule.Until or
+// Set.DTStart (or Set.RRule, which can reset the given rule's DTSTART), an
+// iterator of that rule or set that is still in use gives unspecified results,
+// even in one goroutine; create a new iterator. A Set iterator copies the
+// set's RDATE and EXDATE lists when it is created.
 package rrule
