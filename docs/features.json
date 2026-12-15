@@ -507,6 +507,22 @@
             "status": "yes",
             "note": "Race-free since v1.11.1"
           }
+        },
+        {
+          "feature": "Stop an evaluation in progress",
+          "detail": "Cancel or time-box iteration and range queries",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "no",
+            "note": "A caller can stop between yielded occurrences; between() and after() run to completion",
+            "basis": "source"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "A caller can stop between Next calls only; Between, Before and After run to completion"
+          },
+          "planned": "1.13.0"
         }
       ]
     },

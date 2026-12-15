@@ -8,7 +8,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-
 
 ## Gaps in rrule-go by milestone
 
-- **[1.13.0: Everyday query and copy APIs](https://github.com/kentonium3/rrule-go/milestone/7):** Next N occurrences after a time; Count occurrences; Membership test; Copy a rule with changes.
+- **[1.13.0: Everyday query and copy APIs](https://github.com/kentonium3/rrule-go/milestone/7):** Next N occurrences after a time; Count occurrences; Membership test; Copy a rule with changes; Stop an evaluation in progress.
 - **[2.0.0: Composition and larger extensions](https://github.com/kentonium3/rrule-go/milestone/3):** Several RRULEs in one set (needs design); EXRULE (needs design); Result caching (needs design); RSCALE and SKIP (needs design).
 - **Exploratory: listed on the roadmap for feedback, not scheduled:** VTIMEZONE definitions; Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
 - **Not planned: no milestone covers these:** RDATE as PERIOD; Index access.
@@ -88,6 +88,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-
 | Index access<br>r\[n\], slices | — | Yes | No | Not planned |
 | Result caching | — | Yes: cache=True | No: Every query iterates from the start | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 | Concurrent iteration of one value | — | Yes: Iteration keeps its state per iterator; the optional cache is guarded by a lock (from source, not run) | Yes: Race-free since v1.11.1 |  |
+| Stop an evaluation in progress<br>Cancel or time-box iteration and range queries | — | No: A caller can stop between yielded occurrences; between() and after() run to completion (from source, not run) | No: A caller can stop between Next calls only; Between, Before and After run to completion | [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) |
 
 ## Extensions and utilities beyond RFC 5545
 

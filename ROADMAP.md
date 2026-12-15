@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: December 12, 2026
+Last updated: December 15, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
@@ -10,8 +10,7 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
-| [1.12.0](https://github.com/kentonium3/rrule-go/milestone/6) | Calendar-text interoperability | Parse rule text as calendar applications export it: CRLF line endings, folded and indented lines, parameters the RFC says to ignore, quoted TZID values, and case-insensitive names and values. A caller-supplied resolver for TZIDs that Go cannot load, such as Windows zone names. `Set.String()` output that parses back (with the limits in docs/limitations.md). RDATE and EXDATE DATE values kept as DATE. Two RFC behaviors to settle in design: ignoring BYHOUR, BYMINUTE and BYSECOND when DTSTART is a DATE, and accepting the leap second `BYSECOND=60` throughout. | Released in v1.12.0 |
-| [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) | Everyday query and copy APIs | Retrieve up to N occurrences after a time without restarting iteration. Count occurrences and test whether a time is one. Copy or revise a rule safely, so that changing one rule, or adding it to a `Set`, never alters another. | Next |
+| [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) | Everyday query and copy APIs | Retrieve up to N occurrences after a time without restarting iteration. Count occurrences and test whether a time is one. Copy or revise a rule safely, so that changing one rule, or adding it to a `Set`, never alters another. Stop an iteration or a range query that is in progress, for example when a request is cancelled or a deadline passes ([#38](https://github.com/kentonium3/rrule-go/issues/38)). | Next |
 | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3) | Composition and larger extensions | Candidate work that needs user examples and design first; see below. A major version will mark a deliberate compatibility boundary, not merely new features. | Needs design |
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.
@@ -46,6 +45,8 @@ Recreating Go's time zone facilities, or full python-dateutil parity, is not a g
 
 ## Released
 
+- **v1.12.1:** only ASCII letters fold to upper case, and an RRULE line without a colon is rejected again (`Parser{Lenient: true}` keeps the earlier reading in sets).
+- **v1.12.0** ([milestone 1.12.0](https://github.com/kentonium3/rrule-go/milestone/6)): rule and set text is read as calendar applications export it, `Parser.Resolver` maps TZIDs Go cannot load, `Set.String()` output parses back, and RDATE and EXDATE DATE values stay DATE.
 - **v1.11.1** ([#27](https://github.com/kentonium3/rrule-go/issues/27), [#28](https://github.com/kentonium3/rrule-go/issues/28)): a rule starting in year 0 iterates for every frequency, and one `RRule` or `Set` can be iterated from several goroutines without a data race.
 - **v1.11.0** ([#15](https://github.com/kentonium3/rrule-go/issues/15), [#25](https://github.com/kentonium3/rrule-go/issues/25)): parsing rejects rule forms RFC 5545 forbids, with `Parser{Lenient: true}` for stored rules, and rule-set errors report their cause.
 - **v1.10.0** ([#14](https://github.com/kentonium3/rrule-go/issues/14)): a generated local time inside a spring-forward gap is interpreted with the offset before the gap and counted, as [Erratum 4271](https://www.rfc-editor.org/errata/eid4271) requires.
