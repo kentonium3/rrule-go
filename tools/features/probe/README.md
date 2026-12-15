@@ -35,7 +35,7 @@ Most probes have the same name and input in both programs. Where the names diffe
 | Ignore BYHOUR, BYMINUTE, BYSECOND with a DATE DTSTART | dtstart DATE byhour / dtstart DATE |
 | Times in a daylight-saving gap | dst gap daily, dst hourly (Python prints UTC), utc instants for dst probes (Go) |
 | Quoted TZID parameter | tzid quoted / quoted tzid |
-| TZID Go or Python cannot load | tzids, tzid windows |
+| TZID Go or Python cannot load | tzids, tzids resolver (Go), tzid windows |
 | VTIMEZONE definitions | vtimezone (Python); rrule-go has no VTIMEZONE input in go doc |
 | RDATE and EXDATE as DATE-TIME | set string, exrule |
 | RDATE and EXDATE as DATE | date dtstart rdate DATE, date dtstart exdate DATE, set string DATE roundtrip (Go) |
@@ -55,6 +55,7 @@ Most probes have the same name and input in both programs. Where the names diffe
 | Index access | getitem |
 | Result caching | count() uses cache=True; Go has no cache option in go doc |
 | Concurrent iteration of one value | Python: read from source (rrulebase._iter_cached and its lock). Go: TestConcurrentIteration under -race |
+| Stop an evaluation in progress | Python: read from source (between, before and after loop over the iterator with no stop hook). Go: no context or stop variants in go doc |
 | BYEASTER | byeaster |
 | RSCALE and SKIP | rscale / rscale skip |
 | Calendar arithmetic | relativedelta |

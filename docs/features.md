@@ -4,18 +4,17 @@
 
 How rrule-go compares with RFC 5545 and python-dateutil 4.0.0, feature by feature. rrule-go began as a partial port of the rrule module from python-dateutil, the popular Python library, so dateutil shows what many users expect; RFC 5545 remains the authority on behavior. Each rrule-go gap names its milestone, or says it is exploratory or not planned; the [roadmap](https://github.com/kentonium3/rrule-go/blob/main/ROADMAP.md) describes the milestones. An [interactive version](https://kentonium3.github.io/rrule-go/) adds filters and coverage counts.
 
-Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-12-12. Changes after rrule-go v1.12.0 are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
+Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.1, checked on 2026-12-15. Changes after rrule-go v1.12.1 are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
 
 ## Gaps in rrule-go by milestone
 
-- **[1.13.0: Everyday query and copy APIs](https://github.com/kentonium3/rrule-go/milestone/7):** Next N occurrences after a time; Count occurrences; Membership test; Copy a rule with changes.
+- **[1.13.0: Everyday query and copy APIs](https://github.com/kentonium3/rrule-go/milestone/7):** Next N occurrences after a time; Count occurrences; Membership test; Copy a rule with changes; Stop an evaluation in progress.
 - **[2.0.0: Composition and larger extensions](https://github.com/kentonium3/rrule-go/milestone/3):** Several RRULEs in one set (needs design); EXRULE (needs design); Result caching (needs design); RSCALE and SKIP (needs design).
-- **Exploratory: listed on the roadmap for feedback, not scheduled:** VTIMEZONE definitions; Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
-- **Not planned: no milestone covers these:** RDATE as PERIOD; Index access.
+- **Exploratory: listed on the roadmap for feedback, not scheduled:** VTIMEZONE definitions; RDATE as PERIOD (milestone not yet chosen); Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
+- **Not planned: no milestone covers these:** Leap second BYSECOND=60 (a concrete need can reopen it); Index access.
 
 ## Where rrule-go goes further than python-dateutil
 
-- Leap second BYSECOND=60. python-dateutil: Parsing accepts it; iteration fails (second must be in 0..59).
 - Reject COUNT with UNTIL. python-dateutil: Accepted with a deprecation warning.
 - Reject forbidden combinations. python-dateutil: Accepted silently.
 - UNTIL type matches DTSTART. python-dateutil: UTC against floating is checked; DATE against DATE-TIME is not.
@@ -37,11 +36,11 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-
 | BY\* parts<br>BYSECOND, BYMINUTE, BYHOUR, BYDAY with ordinals, BYMONTHDAY, BYYEARDAY, BYWEEKNO, BYMONTH, including negatives | Required | Yes | Yes |  |
 | BYSETPOS and WKST | Required | Yes | Yes |  |
 | Skip invalid dates<br>Feb 30 and similar are skipped, not moved | Required | Yes | Yes |  |
-| Leap second BYSECOND=60 | Allowed | No: Parsing accepts it; iteration fails (second must be in 0..59) | Yes: Accepted; second 60 never occurs, because Go time has no leap second |  |
+| Leap second BYSECOND=60 | Allowed | No: Parsing accepts it; iteration fails (second must be in 0..59) | Partial: Accepted; second 60 never occurs, because Go time has no leap second | Not planned, a concrete need can reopen it |
 | Reject COUNT with UNTIL | Must not occur together | Partial: Accepted with a deprecation warning | Yes: Rejected by default; Parser{Lenient\:true} accepts |  |
 | Reject forbidden combinations<br>BYWEEKNO outside YEARLY, numbered BYDAY in WEEKLY, BYMONTHDAY in WEEKLY, INTERVAL=0 | Must not occur | No: Accepted silently | Yes: Rejected since v1.11.0, with the RFC reason |  |
 | UNTIL type matches DTSTART<br>DATE vs DATE-TIME, UTC vs floating | Required | Partial: UTC against floating is checked; DATE against DATE-TIME is not | Yes: Checked since v1.9.0 |  |
-| Case-insensitive names and values<br>freq=daily | Required (ABNF strings are case-insensitive) | Yes | Yes |  |
+| Case-insensitive names and values<br>freq=daily | Required (ABNF strings are case-insensitive) | Yes | Yes: ASCII letters only, as the RFC requires, since v1.12.1 |  |
 | Year 0 to 9999 | Four-digit years | Partial: Years 1 to 9999 (Python datetime) | Yes: Since v1.11.1 |  |
 
 ## Start date and time zones
@@ -62,7 +61,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-
 | --- | --- | --- | --- | --- |
 | RDATE and EXDATE as DATE-TIME | Required | Yes | Yes |  |
 | RDATE and EXDATE as DATE<br>VALUE=DATE | Required | Partial: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight | Yes: Written back as DATE when read without a TZID (an RDATE only while its zone matches the DTSTART's); such a DATE EXDATE excludes its whole date |  |
-| RDATE as PERIOD<br>VALUE=PERIOD | Required | No | No | Not planned |
+| RDATE as PERIOD<br>VALUE=PERIOD | Required | No | No | Exploratory, milestone not yet chosen |
 | Several RRULEs in one set | Undefined (SHOULD NOT) | Yes: Union of all rules | No: Last rule wins | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 | EXRULE | Removed in 5545 (was in RFC 2445) | Yes: Evaluated | No: Parsed, then ignored | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 
@@ -88,6 +87,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.0, checked on 2026-
 | Index access<br>r\[n\], slices | — | Yes | No | Not planned |
 | Result caching | — | Yes: cache=True | No: Every query iterates from the start | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 | Concurrent iteration of one value | — | Yes: Iteration keeps its state per iterator; the optional cache is guarded by a lock (from source, not run) | Yes: Race-free since v1.11.1 |  |
+| Stop an evaluation in progress<br>Cancel or time-box iteration and range queries | — | No: A caller can stop between yielded occurrences; between() and after() run to completion (from source, not run) | No: A caller can stop between Next calls only; Between, Before and After run to completion | [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) |
 
 ## Extensions and utilities beyond RFC 5545
 

@@ -2,14 +2,14 @@
 
 ## Supported versions
 
-Fixes go into the latest release, currently v1.11.x. Older releases do not get backports.
+Fixes go into the latest release, currently v1.12.x. Older releases do not get backports.
 
 ## What to report privately
 
 Report these privately, not in a public issue:
 
-- a panic, hang or runaway CPU or memory use on a rule that `NewRRule`, `StrToRRule` or `StrToRRuleSet`
-  accepts;
+- a panic, hang or runaway CPU or memory use on a rule that `NewRRule`, `StrToRRule`, `StrToRRuleSet` or
+  a `Parser` method accepts, including with `Parser{Lenient: true}`;
 - anything else that lets untrusted rule text harm a program that uses this library.
 
 Wrong occurrences without a crash or hang are ordinary bugs. Open a normal issue for those.
