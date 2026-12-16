@@ -3,6 +3,7 @@
 package rrule
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"time"
@@ -246,6 +247,32 @@ func addGenList(genList *[]genItem, next Next) {
 
 // Iterator returns an iterator for rrule.Set
 func (set *Set) Iterator() (next func() (time.Time, bool)) {
+	return set.iterator(nil)
+}
+
+// IteratorContext returns an iterator over the set's occurrences that stops when ctx is done, as
+// RRule.IteratorContext does. The check also covers the work of skipping EXDATE matches and of
+// finding the rule's first occurrence. Sorting the set's RDATE and EXDATE lists when the iterator is
+// built is not interrupted.
+func (set *Set) IteratorContext(ctx context.Context) (next Next, err func() error) {
+	if ctx == nil {
+		panic("rrule: nil Context")
+	}
+	if ctx.Done() == nil {
+		return set.Iterator(), nilErr
+	}
+	sig := newStopSignal(ctx)
+	if sig.poll("start", true) {
+		return emptyNext, sig.errValue
+	}
+	return set.iterator(sig), sig.errValue
+}
+
+// iterator merges the RRULE and RDATEs and removes EXDATEs. With a stop
+// signal it charges each merge turn and EXDATE step, shares the signal with
+// the rule's iterator and checks it before returning a value; with nil, each
+// of those is one nil check.
+func (set *Set) iterator(sig *stopSignal) Next {
 	rlist := []genItem{}
 	exlist := []genItem{}
 
@@ -253,11 +280,6 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 	// iteration is safe and the getters keep the caller's order (#28).
 	rdate := append([]time.Time(nil), set.rdate...)
 	sort.Sort(timeSlice(rdate))
-	addGenList(&rlist, timeSliceIterator(rdate))
-	if set.rrule != nil {
-		addGenList(&rlist, set.rrule.Iterator())
-	}
-	sort.Sort(genItemSlice(rlist))
 
 	// DATE EXDATEs read without a TZID match by civil date; the others match
 	// exact instants, as before.
@@ -278,23 +300,54 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 		}
 	}
 	sort.Sort(timeSlice(exdate))
+	// The preprocessing above is linear or n log n in the caller's lists and
+	// is not interrupted; finding the rule's first occurrence is.
+	if sig != nil && sig.poll("setup", true) {
+		return emptyNext
+	}
+
+	addGenList(&rlist, timeSliceIterator(rdate))
+	if set.rrule != nil {
+		if sig == nil {
+			addGenList(&rlist, set.rrule.Iterator())
+		} else {
+			addGenList(&rlist, set.rrule.nestedIterator(sig))
+			if sig.stopped {
+				return emptyNext
+			}
+		}
+	}
+	sort.Sort(genItemSlice(rlist))
 	addGenList(&exlist, timeSliceIterator(exdate))
 	sort.Sort(genItemSlice(exlist))
 
-	// haveLast, not lastdt.IsZero(), says whether an occurrence was returned:
+	// last.ok, not last.dt.IsZero(), says whether an occurrence was returned:
 	// Go's zero time, 0001-01-01T00:00:00Z, is itself a possible occurrence.
-	var lastdt time.Time
-	haveLast := false
+	// They share one variable, so the closure stays in its size class with sig.
+	var last struct {
+		dt time.Time
+		ok bool
+	}
 	return func() (time.Time, bool) {
 		for len(rlist) != 0 {
+			if sig != nil && sig.charge(1, "merge") {
+				rlist, exlist = nil, nil // drop every buffered candidate
+				return time.Time{}, false
+			}
 			dt := rlist[0].dt
 			var ok bool
 			rlist[0].dt, ok = rlist[0].gen()
 			if !ok {
+				// A child's false is exhaustion only if no stop was seen:
+				// a stopped rule iterator also returns false.
+				if sig != nil && sig.stopped {
+					rlist, exlist = nil, nil // drop every buffered candidate
+					return time.Time{}, false
+				}
 				rlist = rlist[1:]
 			}
 			sort.Sort(genItemSlice(rlist))
-			if !haveLast || !lastdt.Equal(dt) {
+			if !last.ok || !last.dt.Equal(dt) {
 				// A DATE EXDATE excludes this representation of the instant
 				// only; an equal instant from another source, whose civil
 				// date is allowed, still gets its own check.
@@ -305,14 +358,22 @@ func (set *Set) Iterator() (next func() (time.Time, bool)) {
 					}
 				}
 				for len(exlist) != 0 && exlist[0].dt.Before(dt) {
+					if sig != nil && sig.charge(1, "exdate") {
+						rlist, exlist = nil, nil // drop every buffered candidate
+						return time.Time{}, false
+					}
 					exlist[0].dt, ok = exlist[0].gen()
 					if !ok {
 						exlist = exlist[1:]
 					}
 					sort.Sort(genItemSlice(exlist))
 				}
-				lastdt, haveLast = dt, true
+				last.dt, last.ok = dt, true
 				if len(exlist) == 0 || !dt.Equal(exlist[0].dt) {
+					if sig != nil && sig.deliver() {
+						rlist, exlist = nil, nil // drop every buffered candidate
+						return time.Time{}, false
+					}
 					return dt, true
 				}
 			}
@@ -351,4 +412,31 @@ func (set *Set) Before(dt time.Time, inc bool) time.Time {
 // It is only supported second precision.
 func (set *Set) After(dt time.Time, inc bool) time.Time {
 	return after(set.Iterator(), dt, inc)
+}
+
+// AfterN returns up to n occurrences of the set after dt, as RRule.AfterN does.
+func (set *Set) AfterN(dt time.Time, n int, inc bool) []time.Time {
+	if n <= 0 {
+		return []time.Time{}
+	}
+	return afterN(set.Iterator(), dt, n, inc)
+}
+
+// Count returns the number of occurrences of the set, as All returns them: RDATEs added,
+// EXDATEs removed and each instant once (RFC 5545 section 3.8.5.3). A set whose RRULE has
+// no COUNT or UNTIL returns 0 and ErrUnbounded at once; a set with no RRULE is finite.
+// Like RRule.Count, it walks every occurrence; to count under a deadline, count the values of
+// IteratorContext.
+func (set *Set) Count() (int, error) {
+	if set.rrule != nil && !set.rrule.bounded() {
+		return 0, ErrUnbounded
+	}
+	return countOccurrences(set.Iterator()), nil
+}
+
+// Contains reports whether dt is an occurrence of the set, as All returns them: an RRULE
+// occurrence or an RDATE that no EXDATE removes. A DATE EXDATE removes an occurrence whose
+// date, in the location it is given in, is that date.
+func (set *Set) Contains(dt time.Time) bool {
+	return isOccurrence(set.Iterator(), dt)
 }

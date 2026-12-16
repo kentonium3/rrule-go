@@ -180,6 +180,53 @@ func after(next Next, dt time.Time, inc bool) time.Time {
 	}
 }
 
+// afterN returns the value of next that after would return and up to n-1 values that follow
+// it, from one walk. n must be positive. The initial capacity is capped, so a large n allocates
+// only as values arrive.
+func afterN(next Next, dt time.Time, n int, inc bool) []time.Time {
+	capacity := n
+	if capacity > 64 {
+		capacity = 64
+	}
+	result := make([]time.Time, 0, capacity)
+	for len(result) < n {
+		v, ok := next()
+		if !ok {
+			break
+		}
+		if len(result) == 0 && !(inc && !v.Before(dt) || !inc && v.After(dt)) {
+			continue
+		}
+		result = append(result, v)
+	}
+	return result
+}
+
+// countOccurrences returns how many values next yields, without keeping them.
+func countOccurrences(next Next) int {
+	count := 0
+	for {
+		if _, ok := next(); !ok {
+			return count
+		}
+		count++
+	}
+}
+
+// isOccurrence reports whether the first value of next at or after dt is dt. Unlike
+// after(next, dt, true).Equal(dt), it does not mistake "no value" for the zero time.
+func isOccurrence(next Next, dt time.Time) bool {
+	for {
+		v, ok := next()
+		if !ok {
+			return false
+		}
+		if !v.Before(dt) {
+			return v.Equal(dt)
+		}
+	}
+}
+
 type optInt struct {
 	Int     int
 	Defined bool
