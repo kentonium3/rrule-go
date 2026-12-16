@@ -4,11 +4,10 @@
 
 How rrule-go compares with RFC 5545 and python-dateutil 4.0.0, feature by feature. rrule-go began as a partial port of the rrule module from python-dateutil, the popular Python library, so dateutil shows what many users expect; RFC 5545 remains the authority on behavior. Each rrule-go gap names its milestone, or says it is exploratory or not planned; the [roadmap](https://github.com/kentonium3/rrule-go/blob/main/ROADMAP.md) describes the milestones. An [interactive version](https://kentonium3.github.io/rrule-go/) adds filters and coverage counts.
 
-Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.2, checked on 2026-12-15. Changes after rrule-go v1.12.2 are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
+Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-12-16. Changes after rrule-go v1.13.0 are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
 
 ## Gaps in rrule-go by milestone
 
-- **[1.13.0: Everyday query and copy APIs](https://github.com/kentonium3/rrule-go/milestone/7):** Next N occurrences after a time; Count occurrences; Membership test; Copy a rule with changes; Stop an evaluation in progress.
 - **[2.0.0: Composition and larger extensions](https://github.com/kentonium3/rrule-go/milestone/3):** Several RRULEs in one set (needs design); EXRULE (needs design); Result caching (needs design); RSCALE and SKIP (needs design).
 - **Exploratory: listed on the roadmap for feedback, not scheduled:** VTIMEZONE definitions; RDATE as PERIOD (milestone not yet chosen); Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
 - **Not planned: no milestone covers these:** Leap second BYSECOND=60 (a concrete need can reopen it); Index access.
@@ -26,6 +25,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.2, checked on 2026-
 - RDATE and EXDATE as DATE. python-dateutil: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight.
 - Ignore unknown parameters. python-dateutil: Error\: unsupported parm.
 - Write a whole set as text that parses back. python-dateutil: rruleset has no text form.
+- Stop an evaluation in progress. python-dateutil: A caller can stop between yielded occurrences; between() and after() run to completion.
 
 ## Recurrence rule parts (RFC 5545 §3.3.10)
 
@@ -80,14 +80,14 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.12.2, checked on 2026-
 | --- | --- | --- | --- | --- |
 | Lazy iteration | — | Yes | Yes: Iterator() |  |
 | All, between, before, after with an inclusive flag | — | Yes | Yes |  |
-| Next N occurrences after a time | — | Yes: xafter(dt, count, inc) | No: Restart the iterator | [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) |
-| Count occurrences | — | Yes: count() | No: len(All()) | [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) |
-| Membership test<br>Is this time an occurrence? | — | Yes: dt in rule | No | [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) |
-| Copy a rule with changes | — | Yes: replace(\*\*kwargs) | No: Rebuild from options | [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) |
+| Next N occurrences after a time | — | Yes: xafter(dt, count, inc) | Yes: AfterN(dt, n, inc) |  |
+| Count occurrences | — | Yes: count() | Yes: Count(); ErrUnbounded without COUNT or UNTIL |  |
+| Membership test<br>Is this time an occurrence? | — | Yes: dt in rule | Yes: Contains(dt) |  |
+| Copy a rule with changes | — | Yes: replace(\*\*kwargs) | Yes: Clone(), then edit OrigOptions and call NewRRule |  |
 | Index access<br>r\[n\], slices | — | Yes | No | Not planned |
 | Result caching | — | Yes: cache=True | No: Every query iterates from the start | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 | Concurrent iteration of one value | — | Yes: Iteration keeps its state per iterator; the optional cache is guarded by a lock (from source, not run) | Yes: Race-free since v1.11.1 |  |
-| Stop an evaluation in progress<br>Cancel or time-box iteration and range queries | — | No: A caller can stop between yielded occurrences; between() and after() run to completion (from source, not run) | No: A caller can stop between Next calls only; Between, Before and After run to completion | [1.13.0](https://github.com/kentonium3/rrule-go/milestone/7) |
+| Stop an evaluation in progress<br>Cancel or time-box iteration and range queries | — | No: A caller can stop between yielded occurrences; between() and after() run to completion (from source, not run) | Yes: IteratorContext and BetweenContext take a context |  |
 
 ## Extensions and utilities beyond RFC 5545
 

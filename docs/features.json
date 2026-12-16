@@ -2,15 +2,10 @@
   "compared": {
     "rfc": "RFC 5545",
     "dateutil": "python-dateutil 4.0.0",
-    "rrulego": "rrule-go v1.12.2",
-    "checked": "2026-12-15"
+    "rrulego": "rrule-go v1.13.0",
+    "checked": "2026-12-16"
   },
   "milestones": [
-    {
-      "key": "1.13.0",
-      "number": 7,
-      "title": "Everyday query and copy APIs"
-    },
     {
       "key": "2.0.0",
       "number": 3,
@@ -423,10 +418,9 @@
             "note": "xafter(dt, count, inc)"
           },
           "rrulego": {
-            "status": "no",
-            "note": "Restart the iterator"
-          },
-          "planned": "1.13.0"
+            "status": "yes",
+            "note": "AfterN(dt, n, inc)"
+          }
         },
         {
           "feature": "Count occurrences",
@@ -437,10 +431,9 @@
             "note": "count()"
           },
           "rrulego": {
-            "status": "no",
-            "note": "len(All())"
-          },
-          "planned": "1.13.0"
+            "status": "yes",
+            "note": "Count(); ErrUnbounded without COUNT or UNTIL"
+          }
         },
         {
           "feature": "Membership test",
@@ -452,9 +445,9 @@
             "note": "dt in rule"
           },
           "rrulego": {
-            "status": "no"
-          },
-          "planned": "1.13.0"
+            "status": "yes",
+            "note": "Contains(dt)"
+          }
         },
         {
           "feature": "Copy a rule with changes",
@@ -465,10 +458,9 @@
             "note": "replace(**kwargs)"
           },
           "rrulego": {
-            "status": "no",
-            "note": "Rebuild from options"
-          },
-          "planned": "1.13.0"
+            "status": "yes",
+            "note": "Clone(), then edit OrigOptions and call NewRRule"
+          }
         },
         {
           "feature": "Index access",
@@ -523,10 +515,9 @@
             "basis": "source"
           },
           "rrulego": {
-            "status": "no",
-            "note": "A caller can stop between Next calls only; Between, Before and After run to completion"
-          },
-          "planned": "1.13.0"
+            "status": "yes",
+            "note": "IteratorContext and BetweenContext take a context"
+          }
         }
       ]
     },
