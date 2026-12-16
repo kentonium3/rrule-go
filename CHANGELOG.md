@@ -7,11 +7,89 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-16
+
+### Added
+
+- **Copy a rule or set without sharing state, and revise a copy**
+  ([#45](https://github.com/kentonium3/rrule-go/issues/45)).
+  `RRule.Clone()` and `Set.Clone()` return independent copies: setters on
+  either side, writes into either's option slices or RDATE and EXDATE lists,
+  and adding either to a `Set` leave the other unchanged. A copy keeps how
+  DTSTART, UNTIL, RDATE and EXDATE were written (floating, DATE or TZID), so
+  its `String()` reads back the same. To change other options, edit
+  `r.Clone().OrigOptions` and pass them to `NewRRule`; the written form of
+  DTSTART and UNTIL is kept while their values are unchanged. A rule built with
+  `NewRRule(r.OrigOptions)` still shares `r`'s option slices, as before; this
+  is now documented, and `Clone` is the safe way to derive a rule.
+
+- **Next N occurrences, count and membership on `RRule` and `Set`**
+  ([#42](https://github.com/kentonium3/rrule-go/issues/42),
+  [#43](https://github.com/kentonium3/rrule-go/issues/43),
+  [#44](https://github.com/kentonium3/rrule-go/issues/44)).
+  `AfterN(dt, n, inc)` returns up to n occurrences after `dt` from one walk,
+  where n calls to `After` walked from the start each time. `Count()` returns
+  the number of occurrences without keeping them, as `len(All())` would; it
+  walks every occurrence, and returns an error if the count does not fit in
+  an `int`, which is possible on 32-bit platforms. A rule, or a set's RRULE, with neither COUNT nor
+  UNTIL makes it return 0 and the new `ErrUnbounded` at once (test with
+  `errors.Is`); a set without an RRULE is always counted. `Contains(dt)`
+  reports whether `dt` is an occurrence, comparing instants at second
+  precision, and stops at the first occurrence at or after `dt`; unlike
+  `After(dt, true).Equal(dt)`, it is never true for the zero time when there
+  is no occurrence. On a `Set`, all three follow `All`: RDATEs added, EXDATEs
+  removed, each instant once. Existing methods and their output are unchanged.
+
+- **Stop an evaluation in progress with a context**
+  ([#38](https://github.com/kentonium3/rrule-go/issues/38)).
+  - **`IteratorContext(ctx)`** on `RRule` and `Set` returns an iterator and an
+    error function.
+    - Until `ctx` is done, the iterator yields exactly what `Iterator()`
+      yields.
+    - After that, it returns false for good and drops anything it had
+      buffered.
+    - The error function returns `ctx.Err()` if iteration stopped because of
+      the context, and nil if the schedule ran out. The outcome is fixed when
+      it happens, so a later cancellation can't relabel a finished iteration.
+  - **`BetweenContext(ctx, after, before, inc)`** returns what `Between`
+    returns, with a nil error. If it sees `ctx` done before it finishes, it
+    returns the context's error and the values found so far. That list is incomplete, so don't use it
+    as the answer.
+  - **When the stop takes effect:** the context is checked after a bounded
+    amount of work, not only between occurrences. A stop therefore takes effect
+    while a sparse or never-matching rule is still searching, typically within
+    a millisecond. In a `Set`, the check also runs while merging RDATEs and
+    skipping EXDATEs.
+  - **What a stop does not cover:** building a `Set`'s iterator copies and
+    sorts its RDATE and EXDATE lists without checking the context, and
+    `BetweenContext` keeps appending values the caller asked for.
+  - **Unchanged:** existing methods and their output.
+  - **Performance:** repeated values in a BY list, such as
+    `BYYEARDAY=366,366,…`, are now evaluated once. Output is unchanged.
+
 ### Fixed
 
 - **Mixed numbered and plain weekdays in `BYDAY` now match either entry**
   ([#48](https://github.com/kentonium3/rrule-go/issues/48)). Monthly and yearly rules
-  no longer require a date to satisfy both types of weekday filter.
+  no longer require a date to satisfy both types of weekday filter. For example,
+  `FREQ=MONTHLY;BYDAY=-5MO,TU` returned nothing in a month without a fifth-last
+  Monday; it now returns that month's Tuesdays. Contributed by
+  [@AyushPaul26](https://github.com/AyushPaul26) in
+  [#49](https://github.com/kentonium3/rrule-go/pull/49).
+
+- **UNTIL ends iteration in every time zone**
+  ([#46](https://github.com/kentonium3/rrule-go/issues/46)). A rule with UNTIL
+  whose DTSTART is not in UTC (a TZID, a fixed offset, or a floating or DATE
+  value read in a local zone) kept scanning after UNTIL until the year 9999
+  when it matched rarely or never, so `All`, `Between`, `Before`, `After`, an
+  iterator or a `Set` holding the rule could run for seconds or minutes. For
+  example, `DTSTART;TZID=America/Sao_Paulo:20250209T004301` with
+  `FREQ=MINUTELY;BYMONTH=10,5,11;BYHOUR=18,9;BYEASTER=2;UNTIL=20250210T035419Z`
+  ran for more than 20 seconds. Iteration now stops once no later occurrence
+  can be at or before UNTIL, as it already did for UTC. Occurrences are
+  unchanged. A zoned rule without UNTIL that never matches now stops at its
+  default horizon, about 292 years after DTSTART, as UTC rules do, instead of
+  at the year 9999.
 
 ## [1.12.2] - 2026-12-15
 
@@ -367,7 +445,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.12.2...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.13.0...main
+[1.13.0]: https://github.com/kentonium3/rrule-go/compare/v1.12.2...v1.13.0
 [1.12.2]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...v1.12.2
 [1.12.1]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/kentonium3/rrule-go/compare/v1.11.1...v1.12.0

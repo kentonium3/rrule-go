@@ -3,6 +3,7 @@
 package rrule
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -78,6 +79,10 @@ func (wday *Weekday) Day() int {
 	return wday.weekday
 }
 
+// ErrUnbounded is returned by Count for a schedule with no COUNT or UNTIL, whose
+// occurrences continue to the default horizon, about 290 years after DTSTART.
+var ErrUnbounded = errors.New("schedule has no COUNT or UNTIL")
+
 // Weekdays
 var (
 	MO = Weekday{weekday: 0}
@@ -123,6 +128,7 @@ type RRule struct {
 	wkst                    int
 	count                   int
 	until                   time.Time
+	untilKey                int64 // civilKey of UNTIL minus untilMargin, read as UTC (see pastUntil)
 	bysetpos                []int
 	bymonth                 []int
 	bymonthday, bynmonthday []int
@@ -208,6 +214,9 @@ func buildRRule(arg ROption) RRule {
 		arg.Until = arg.Until.Truncate(time.Second)
 		r.until = arg.Until
 	}
+	margin := time.Unix(r.until.Unix()-untilMargin, 0).UTC()
+	marginHour, marginMinute, marginSecond := margin.Clock()
+	r.untilKey = civilKey(margin.Year(), margin.Month(), margin.Day(), marginHour*3600+marginMinute*60+marginSecond)
 
 	r.wkst = arg.Wkst.weekday
 	r.bysetpos = arg.Bysetpos
@@ -228,10 +237,17 @@ func buildRRule(arg ROption) RRule {
 			arg.Byweekday = []Weekday{{weekday: toPyWeekday(r.anchor.utc().Weekday())}}
 		}
 	}
+	// BYSETPOS, BYMONTH, BYYEARDAY, BYEASTER and BYWEEKNO share the option
+	// slices, as they always have: a write into one before an iterator is built
+	// is evaluated, and String() shows it. Each iterator removes their repeats
+	// (see evaluationRule). The other lists are private copies, so they are
+	// deduplicated here, and a repeated value costs what one value costs
+	// (kentonium3/rrule-go#38). OrigOptions, Options and String() keep every
+	// list as given.
 	r.bymonth = arg.Bymonth
 	r.byyearday = arg.Byyearday
 	r.byeaster = arg.Byeaster
-	for _, mday := range arg.Bymonthday {
+	for _, mday := range distinctInts(arg.Bymonthday) {
 		if mday > 0 {
 			r.bymonthday = append(r.bymonthday, mday)
 		} else if mday < 0 {
@@ -246,6 +262,8 @@ func buildRRule(arg ROption) RRule {
 			r.bynweekday = append(r.bynweekday, wday)
 		}
 	}
+	r.byweekday = distinctInts(r.byweekday)
+	r.bynweekday = distinctWeekdays(r.bynweekday)
 	if len(arg.Byhour) == 0 {
 		if r.freq < HOURLY {
 			r.byhour = []int{r.anchor.hour}
@@ -300,6 +318,177 @@ func uniqueInts(values []int) []int {
 		}
 	}
 	return unique
+}
+
+// distinctReach covers every validated BY value and every BYEASTER offset that
+// can apply.
+const distinctReach = easterReach + 1
+
+// distinctInts returns values without repeats, in first-seen order. It returns
+// values itself, allocating nothing, when there is no repeat.
+func distinctInts(values []int) []int {
+	if len(values) < 2 {
+		return values
+	}
+	if len(values) <= 8 {
+		for i := 1; i < len(values); i++ {
+			for j := 0; j < i; j++ {
+				if values[i] == values[j] {
+					return uniqueInts(values)
+				}
+			}
+		}
+		return values
+	}
+	var seen [2*distinctReach + 1]bool
+	for _, value := range values {
+		if value < -distinctReach || value > distinctReach || seen[value+distinctReach] {
+			return uniqueInts(values)
+		}
+		seen[value+distinctReach] = true
+	}
+	return values
+}
+
+// distinctWeekdays is distinctInts for BYDAY values with an ordinal.
+func distinctWeekdays(values []Weekday) []Weekday {
+	repeat := false
+	for i := 1; i < len(values) && !repeat && len(values) <= 64; i++ {
+		for j := 0; j < i; j++ {
+			if values[i] == values[j] {
+				repeat = true
+				break
+			}
+		}
+	}
+	if !repeat && len(values) <= 64 {
+		return values
+	}
+	seen := make(map[Weekday]bool, len(values))
+	unique := make([]Weekday, 0, len(values))
+	for _, value := range values {
+		if !seen[value] {
+			seen[value] = true
+			unique = append(unique, value)
+		}
+	}
+	return unique
+}
+
+// easterReach bounds the BYEASTER offsets that can mark a day: the mask has
+// yearlen+7 <= 373 entries, so an offset outside -366..373 never applies,
+// wherever Easter falls.
+const easterReach = 373
+
+// evaluationRule returns the rule an iterator evaluates: r itself, or, when the
+// lists r shares with its options hold a repeated value or a BYEASTER offset
+// that can never apply, a copy of r with those lists reduced. The lists are
+// read when each iterator is built, so evaluation follows a write into the
+// shared option slices made before then. The scan is charged to the iterator,
+// so a cancellation can stop it; then it reports true and the iterator is
+// halted.
+func (r *RRule) evaluationRule(iterator *rIterator) (*RRule, bool) {
+	bysetpos, stopped := evaluationList(r.bysetpos, false, iterator)
+	if stopped {
+		return r, true
+	}
+	bymonth, stopped := evaluationList(r.bymonth, false, iterator)
+	if stopped {
+		return r, true
+	}
+	byyearday, stopped := evaluationList(r.byyearday, false, iterator)
+	if stopped {
+		return r, true
+	}
+	byeaster, stopped := evaluationList(r.byeaster, true, iterator)
+	if stopped {
+		return r, true
+	}
+	byweekno, stopped := evaluationList(r.byweekno, false, iterator)
+	if stopped {
+		return r, true
+	}
+	if sameList(bysetpos, r.bysetpos) && sameList(bymonth, r.bymonth) && sameList(byyearday, r.byyearday) &&
+		sameList(byeaster, r.byeaster) && sameList(byweekno, r.byweekno) {
+		return r, false
+	}
+	reduced := *r
+	reduced.bysetpos, reduced.bymonth, reduced.byyearday = bysetpos, bymonth, byyearday
+	reduced.byeaster, reduced.byweekno = byeaster, byweekno
+	return &reduced, false
+}
+
+// sameList reports whether a and b are the same slice.
+func sameList(a, b []int) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// evaluationChunk is how many list values are scanned per charge.
+const evaluationChunk = 1024
+
+// evaluationList returns values without repeats, in first-seen order; for
+// BYEASTER it also drops offsets that can never apply, and a list made only of
+// them becomes one offset that matches no day. It returns values itself,
+// allocating nothing, when there is nothing to remove, and never writes into
+// values. Its storage is bounded by the range of valid values, not by
+// len(values).
+func evaluationList(values []int, easter bool, iterator *rIterator) ([]int, bool) {
+	if len(values) == 0 || len(values) == 1 && !easter {
+		return values, false
+	}
+	low, high := -distinctReach, distinctReach
+	if easter {
+		low, high = -easterReach+7, easterReach
+	}
+	var seen [2*distinctReach + 1]bool
+	clean := true
+	for i, value := range values {
+		if i%evaluationChunk == 0 && iterator.charge(chargeSize(len(values)-i), "dedupe") {
+			return values, true
+		}
+		if value < low || value > high || seen[value+distinctReach] {
+			clean = false
+			break
+		}
+		seen[value+distinctReach] = true
+	}
+	if clean {
+		return values, false
+	}
+	seen = [2*distinctReach + 1]bool{}
+	size := len(values)
+	if size > len(seen) {
+		size = len(seen)
+	}
+	kept := make([]int, 0, size)
+	for i, value := range values {
+		if i%evaluationChunk == 0 && iterator.charge(chargeSize(len(values)-i), "dedupe") {
+			return values, true
+		}
+		if value < low || value > high {
+			if easter {
+				continue
+			}
+			// Not a valid BY value, so not from the parser or NewRRule: a
+			// later write. Keep it, as a list that never matches it.
+			return uniqueInts(values), false
+		}
+		if !seen[value+distinctReach] {
+			seen[value+distinctReach] = true
+			kept = append(kept, value)
+		}
+	}
+	if len(kept) == 0 {
+		return []int{easterReach + 1}, false
+	}
+	return kept, false
+}
+
+func chargeSize(remaining int) int {
+	if remaining > evaluationChunk {
+		return evaluationChunk
+	}
+	return remaining
 }
 
 // validateBounds checks the RRule's options are within the boundaries defined
@@ -632,25 +821,30 @@ func prepareTimeSet(set *[]time.Time, length int) {
 
 // rIterator is a iterator of RRule
 type rIterator struct {
-	year     int
-	month    time.Month
-	day      int
-	hour     int
-	minute   int
-	second   int
-	weekday  int
-	ii       iterInfo
-	timeset  []time.Time
-	total    int
-	count    int
-	remain   reusingRemainSlice
-	finished bool
-	dayset   []optInt
-	last     time.Time
+	year    int
+	month   time.Month
+	day     int
+	hour    int
+	minute  int
+	second  int
+	weekday int
+	ii      iterInfo
+	timeset []time.Time
+	total   int
+	count   int
+	remain  reusingRemainSlice
+	dayset  []optInt
+	last    time.Time
 	// haveLast reports whether last holds an emitted occurrence; the zero
 	// time, 0001-01-01T00:00:00Z, can itself be one (kentonium3/rrule-go#27).
 	haveLast bool
+	// boundDay and boundAt cache frontier()'s day apart from profile, which
+	// the expansion uses: its dateKey (0 for none) and its start read as UTC
+	// minus the larger offset of its profile. boundDay fills haveLast's
+	// padding, so the iterator stays in its allocation size class.
+	boundDay int32
 	profile  civilDay
+	boundAt  int64
 	// pending holds shifted gap instants, sorted and unique, until no
 	// candidate generated later can precede them.
 	pending     []time.Time
@@ -663,9 +857,18 @@ type rIterator struct {
 	// expansion paused once an occurrence was ready; dayPos and clockPos name
 	// the next candidate, and filtered keeps the day filter's result for the
 	// sub-daily advance. One Next call therefore never buffers a whole period.
-	expanding        bool
 	dayPos, clockPos int
+	expanding        bool
 	filtered         bool
+	finished         bool
+	// ended reports that this iterator ran out naturally; it is never shared.
+	// nested marks a rule iterator inside a Set, which leaves the delivery
+	// check to the Set. The five flags share one word, so the iterator with
+	// sig stays in its allocation size class.
+	ended, nested bool
+	// sig is the stop signal of IteratorContext, shared with an enclosing Set;
+	// nil for Iterator(), where every charge is a nil check.
+	sig *stopSignal
 }
 
 func (iterator *rIterator) generate() {
@@ -697,21 +900,10 @@ func (iterator *rIterator) generate() {
 func (iterator *rIterator) prepare() bool {
 	r := iterator.ii.rrule
 	{
-		// UTC civil midnight bounds every candidate in this period. Other
-		// locations retain the existing path: local midnight may normalize
-		// backwards across a timezone transition.
-		if r.dtstart.Location() == time.UTC {
-			month, day := iterator.month, iterator.day
-			if r.freq == YEARLY {
-				month, day = time.January, 1
-			} else if r.freq == MONTHLY {
-				day = 1
-			}
-			periodStart := time.Date(iterator.year, month, day, 0, 0, 0, 0, time.UTC)
-			if periodStart.After(r.until) {
-				iterator.exhaust()
-				return true
-			}
+		// No candidate of this or a later period can be at or before UNTIL.
+		if iterator.pastUntil() {
+			iterator.exhaust()
+			return true
 		}
 		// Get dayset with the right frequency
 		setStart, setEnd := iterator.ii.calcDaySet(r.freq, iterator.year, iterator.month, iterator.day)
@@ -719,6 +911,11 @@ func (iterator *rIterator) prepare() bool {
 
 		dayset := iterator.dayset
 		filtered := false
+		if s := iterator.sig; s != nil {
+			if s.units += len(dayset); s.units >= s.budget && iterator.budgetSpent(len(dayset), "dayset") {
+				return true
+			}
+		}
 		ordinalWeekdays := iterator.ii.nwdaymask
 		hasByday := len(r.byweekday) != 0 || len(ordinalWeekdays) != 0
 
@@ -753,6 +950,11 @@ func (iterator *rIterator) prepare() bool {
 		// periods.
 		if len(r.bysetpos) != 0 && len(iterator.timeset) != 0 {
 			segments, total, regular := iterator.rankSegments(dayset)
+			if s := iterator.sig; s != nil {
+				if s.units += len(segments) + len(iterator.window); s.units >= s.budget && iterator.budgetSpent(len(segments)+len(iterator.window), "rank") {
+					return true
+				}
+			}
 			var selected []selectedInstant
 			for _, pos := range r.bysetpos {
 				rank := pos - 1
@@ -817,6 +1019,11 @@ func (iterator *rIterator) expand() bool {
 		}
 		p := iterator.civilDay(day.Int)
 		for iterator.clockPos < len(iterator.timeset) {
+			if s := iterator.sig; s != nil {
+				if s.units++; s.units >= s.budget && iterator.budgetSpent(1, "expand") {
+					return true
+				}
+			}
 			clock := iterator.timeset[iterator.clockPos]
 			iterator.clockPos++
 			if iterator.offer(r.civilCandidate(p, nominalClock(clock))) {
@@ -846,6 +1053,11 @@ func (iterator *rIterator) advance() bool {
 				return true
 			}
 			iterator.year += r.interval
+			if s := iterator.sig; s != nil {
+				if s.units += 366; s.units >= s.budget && iterator.budgetSpent(366, "rebuild") {
+					return true
+				}
+			}
 			iterator.ii.rebuild(iterator.year, iterator.month)
 		} else if r.freq == MONTHLY {
 			if r.interval > (MAXYEAR-iterator.year)*12+12-int(iterator.month) {
@@ -855,6 +1067,11 @@ func (iterator *rIterator) advance() bool {
 			months := int(iterator.month) - 1 + r.interval
 			iterator.year += months / 12
 			iterator.month = time.Month(months%12 + 1)
+			if s := iterator.sig; s != nil {
+				if s.units += 366; s.units >= s.budget && iterator.budgetSpent(366, "rebuild") {
+					return true
+				}
+			}
 			iterator.ii.rebuild(iterator.year, iterator.month)
 		} else if r.freq == WEEKLY {
 			offset := pymod(iterator.weekday-r.wkst, 7)
@@ -884,6 +1101,11 @@ func (iterator *rIterator) advance() bool {
 					iterator.exhaust()
 					return true
 				}
+				if s := iterator.sig; s != nil {
+					if s.units++; s.units >= s.budget && iterator.budgetSpent(1, "advance") {
+						return true
+					}
+				}
 				hour, ok := iterator.advanceClock(r.interval, 24, iterator.hour)
 				if !ok {
 					iterator.exhaust()
@@ -896,6 +1118,11 @@ func (iterator *rIterator) advance() bool {
 				}
 			}
 			iterator.ii.fillTimeSet(&iterator.timeset, r.freq, iterator.hour, iterator.minute, iterator.second)
+			if s := iterator.sig; s != nil {
+				if s.units += len(iterator.timeset); s.units >= s.budget && iterator.budgetSpent(len(iterator.timeset), "timeset") {
+					return true
+				}
+			}
 		} else if r.freq == MINUTELY {
 			if filtered {
 				// Jump to one iteration before next day
@@ -906,6 +1133,11 @@ func (iterator *rIterator) advance() bool {
 				if attempts == 1440 {
 					iterator.exhaust()
 					return true
+				}
+				if s := iterator.sig; s != nil {
+					if s.units++; s.units >= s.budget && iterator.budgetSpent(1, "advance") {
+						return true
+					}
 				}
 				minute, ok := iterator.advanceClock(r.interval, 1440, iterator.hour*60+iterator.minute)
 				if !ok {
@@ -920,6 +1152,11 @@ func (iterator *rIterator) advance() bool {
 				}
 			}
 			iterator.ii.fillTimeSet(&iterator.timeset, r.freq, iterator.hour, iterator.minute, iterator.second)
+			if s := iterator.sig; s != nil {
+				if s.units += len(iterator.timeset); s.units >= s.budget && iterator.budgetSpent(len(iterator.timeset), "timeset") {
+					return true
+				}
+			}
 		} else if r.freq == SECONDLY {
 			if filtered {
 				// Jump to one iteration before next day
@@ -930,6 +1167,11 @@ func (iterator *rIterator) advance() bool {
 				if attempts == 86400 {
 					iterator.exhaust()
 					return true
+				}
+				if s := iterator.sig; s != nil {
+					if s.units++; s.units >= s.budget && iterator.budgetSpent(1, "advance") {
+						return true
+					}
 				}
 				second, ok := iterator.advanceClock(r.interval, 86400, iterator.hour*3600+iterator.minute*60+iterator.second)
 				if !ok {
@@ -945,11 +1187,21 @@ func (iterator *rIterator) advance() bool {
 				}
 			}
 			iterator.ii.fillTimeSet(&iterator.timeset, r.freq, iterator.hour, iterator.minute, iterator.second)
+			if s := iterator.sig; s != nil {
+				if s.units += len(iterator.timeset); s.units >= s.budget && iterator.budgetSpent(len(iterator.timeset), "timeset") {
+					return true
+				}
+			}
 		}
 		if fixday && iterator.day > 28 {
 			daysinmonth := daysIn(iterator.month, iterator.year)
 			if iterator.day > daysinmonth {
 				for iterator.day > daysinmonth {
+					if s := iterator.sig; s != nil {
+						if s.units++; s.units >= s.budget && iterator.budgetSpent(1, "normalize") {
+							return true
+						}
+					}
 					iterator.day -= daysinmonth
 					iterator.month++
 					if iterator.month == 13 {
@@ -961,6 +1213,11 @@ func (iterator *rIterator) advance() bool {
 						}
 					}
 					daysinmonth = daysIn(iterator.month, iterator.year)
+				}
+				if s := iterator.sig; s != nil {
+					if s.units += 366; s.units >= s.budget && iterator.budgetSpent(366, "rebuild") {
+						return true
+					}
 				}
 				iterator.ii.rebuild(iterator.year, iterator.month)
 			}
@@ -981,9 +1238,54 @@ func (iterator *rIterator) advance() bool {
 // starts are truncated, because BYMINUTE and BYSECOND can expand below the
 // cursor's retained minute and second.
 func (iterator *rIterator) frontier() time.Time {
-	r := iterator.ii.rrule
-	month, day, clock := iterator.month, iterator.day, 0
-	switch r.freq {
+	year, month, day, clock := iterator.periodStart()
+	// advance normalizes the cursor first; a day outside 1..31 (which could
+	// share a key with a later month's date) is never taken from the cache.
+	if key := dateKey(year, month, day); key != iterator.boundDay || day < 1 || day > 31 {
+		midnight := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+		iterator.boundAt = midnight.Unix() - int64(boundOffset(midnight.Unix(), iterator.ii.rrule.dtstart.Location()))
+		iterator.boundDay = key
+		if y, m, d := midnight.Date(); y != year || m != month || d != day {
+			// An unnormalized cursor date: cache nothing for it.
+			iterator.boundDay = 0
+		}
+	}
+	return time.Unix(iterator.boundAt+int64(clock), 0)
+}
+
+// boundOffset is the larger of the two offsets newCivilDay samples for the
+// civil day starting at midnight (Unix seconds, the date read as UTC): one day
+// before and two days after. It skips newCivilDay's search for the gap.
+func boundOffset(midnight int64, loc *time.Location) int {
+	if loc == time.UTC {
+		return 0
+	}
+	_, before := time.Unix(midnight-86400, 0).In(loc).Zone()
+	_, after := time.Unix(midnight+2*86400, 0).In(loc).Zone()
+	if after > before {
+		return after
+	}
+	return before
+}
+
+// dateKey orders civil dates with integers only, and is distinct for every
+// normalized date of the supported years. An unnormalized day past the
+// month's end gives a key below the date it normalizes to.
+func dateKey(year int, month time.Month, day int) int32 {
+	return int32((year*13+int(month))*64 + day)
+}
+
+// civilKey orders civil dates and clocks (seconds), as dateKey does.
+func civilKey(year int, month time.Month, day, clock int) int64 {
+	return int64(dateKey(year, month, day))*86400 + int64(clock)
+}
+
+// periodStart is the cursor period's unfiltered civil start: its date and its
+// clock in seconds. Every candidate of this or a later period is at or after
+// it in civil time.
+func (iterator *rIterator) periodStart() (year int, month time.Month, day, clock int) {
+	year, month, day = iterator.year, iterator.month, iterator.day
+	switch iterator.ii.rrule.freq {
 	case YEARLY:
 		month, day = time.January, 1
 	case MONTHLY:
@@ -995,12 +1297,26 @@ func (iterator *rIterator) frontier() time.Time {
 	case SECONDLY:
 		clock = iterator.hour*3600 + iterator.minute*60 + iterator.second
 	}
-	p := newCivilDay(iterator.year, month, day, r.dtstart.Location())
-	offset := p.before
-	if p.after > offset {
-		offset = p.after
+	return year, month, day, clock
+}
+
+// untilMargin delays the exact UNTIL check until the period's civil start,
+// read as UTC, is within two days of UNTIL. Every tzdata offset is under 16
+// hours from UTC (modern offsets span 26 hours, -12:00 to +14:00), so the
+// exact check could not succeed earlier in any IANA zone. Skipping it only
+// delays the stop; it never changes an occurrence, for any location.
+const untilMargin = 2 * 86400
+
+// pastUntil reports that no candidate of this or a later period can be at or
+// before UNTIL, so iteration can end. frontier() lower-bounds every such
+// candidate when the location's offset is constant (any time.FixedZone), or
+// stays within 24 hours of UTC and changes at most once in 72 hours (research
+// tzdata stays far inside both).
+func (iterator *rIterator) pastUntil() bool {
+	if civilKey(iterator.periodStart()) <= iterator.ii.rrule.untilKey {
+		return false
 	}
-	return time.Unix(p.midnight+int64(clock)-int64(offset), 0)
+	return iterator.frontier().After(iterator.ii.rrule.until)
 }
 
 // selectedInstant is a BYSETPOS choice; shifted ones go to the pending buffer.
@@ -1201,6 +1517,11 @@ func (iterator *rIterator) offer(res time.Time, shifted bool) bool {
 // release emits, in order, every pending instant before limit.
 func (iterator *rIterator) release(limit time.Time) bool {
 	for len(iterator.pending) != 0 && iterator.pending[0].Before(limit) {
+		if s := iterator.sig; s != nil {
+			if s.units++; s.units >= s.budget && iterator.budgetSpent(1, "release") {
+				return true
+			}
+		}
 		res := iterator.pending[0]
 		iterator.pending = iterator.pending[1:]
 		if iterator.emit(res) {
@@ -1223,6 +1544,11 @@ func (iterator *rIterator) finish() {
 // at COUNT or UNTIL.
 func (iterator *rIterator) exhaust() {
 	for len(iterator.pending) != 0 {
+		if s := iterator.sig; s != nil {
+			if s.units++; s.units >= s.budget && iterator.budgetSpent(1, "exhaust") {
+				return
+			}
+		}
 		res := iterator.pending[0]
 		iterator.pending = iterator.pending[1:]
 		if iterator.emit(res) {
@@ -1307,6 +1633,227 @@ func (s *reusingRemainSlice) Pop() (ret time.Time, ok bool) {
 	return ret, true
 }
 
+// pollUnits is the work, in weighted units, between two checks of the
+// context's Done channel. A unit is about one candidate time built, one day
+// tested or one value emitted.
+const pollUnits = 4096
+
+// stopSignal carries cancellation for IteratorContext. A Set shares one with
+// its rule's iterator, so a stop seen anywhere ends both; natural exhaustion
+// stays local to each iterator.
+type stopSignal struct {
+	ctx     context.Context
+	done    <-chan struct{}
+	units   int
+	budget  int // pollUnits; tests lower it to poll at every charge
+	stopped bool
+	err     error
+	// hook and unitHook are for tests only: hook sees each real poll, with its
+	// site and whether it was a forced delivery check; unitHook sees each
+	// budget check, with the units since the last one and the last charge
+	// (with a budget of 1, every charge).
+	hook     func(site string, forced bool)
+	unitHook func(units, n int)
+}
+
+// signalCreated is a test hook: it sees each stop signal as it is created,
+// before any check, so tests can observe public calls.
+var signalCreated func(*stopSignal)
+
+func newStopSignal(ctx context.Context) *stopSignal {
+	sig := &stopSignal{ctx: ctx, done: ctx.Done(), budget: pollUnits}
+	if signalCreated != nil {
+		signalCreated(sig)
+	}
+	return sig
+}
+
+// poll checks the context once and latches a stop.
+func (s *stopSignal) poll(site string, forced bool) bool {
+	if s.hook != nil {
+		s.hook(site, forced)
+	}
+	select {
+	case <-s.done:
+		s.latch()
+		return true
+	default:
+		return s.stopped
+	}
+}
+
+// deliver is the forced check before a value is returned; without a test hook
+// it is one non-blocking receive.
+func (s *stopSignal) deliver() bool {
+	if s.hook != nil {
+		return s.poll("deliver", true)
+	}
+	select {
+	case <-s.done:
+		s.latch()
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *stopSignal) latch() {
+	if !s.stopped {
+		s.stopped = true
+		s.err = s.ctx.Err()
+	}
+}
+
+// errValue is the err function of IteratorContext.
+func (s *stopSignal) errValue() error { return s.err }
+
+// contextIterator allocates a rule iterator and its stop signal together.
+type contextIterator struct {
+	rIterator
+	signal stopSignal
+}
+
+// charge adds n units of work and polls once a budget is spent. It reports
+// whether iteration is stopped.
+func (s *stopSignal) charge(n int, site string) bool {
+	if s.stopped {
+		return true
+	}
+	s.units += n
+	if s.units < s.budget {
+		return false
+	}
+	return s.spent(n, site)
+}
+
+// spent runs when the budget is reached: it reports the units to the test
+// hook, starts a new budget and polls.
+func (s *stopSignal) spent(n int, site string) bool {
+	if s.unitHook != nil {
+		s.unitHook(s.units, n)
+	}
+	s.units = 0
+	return s.poll(site, false)
+}
+
+// charge is an inlined nil check on the legacy path. Under a signal it adds n
+// units and polls once the budget is spent. On a stop it clears the iterator's
+// buffers and reports true, which callers return as "ended".
+func (iterator *rIterator) charge(n int, site string) bool {
+	return iterator.sig != nil && iterator.chargeSignal(n, site)
+}
+
+func (iterator *rIterator) chargeSignal(n int, site string) bool {
+	if iterator.sig.charge(n, site) {
+		iterator.halt()
+		return true
+	}
+	return false
+}
+
+// The per-unit sites (one candidate, one attempt, one month, one released
+// value) charge inline, so a search loop only calls out once per budget:
+//
+//	if s := iterator.sig; s != nil {
+//		if s.units++; s.units >= s.budget && iterator.budgetSpent(1, site) {
+//			return true
+//		}
+//	}
+//
+// A stop is latched only by this iterator's own polls, which halt at once, or
+// by the Set holding it, which never calls it again, so the inline part need
+// not read stopped; budgetSpent does.
+func (iterator *rIterator) budgetSpent(n int, site string) bool {
+	s := iterator.sig
+	if s.stopped || s.spent(n, site) {
+		iterator.halt()
+		return true
+	}
+	return false
+}
+
+// halt discards everything buffered after a stop: no further value of this
+// iterator may be returned.
+func (iterator *rIterator) halt() {
+	iterator.finished = true
+	iterator.expanding = false
+	iterator.pending = nil
+	iterator.remain.storage = nil
+	iterator.remain.backup = nil
+}
+
+// nextContext is next under a stop signal. It returns a value only if the
+// last check found the context not done (the delivery check); once the
+// schedule is known to have ended, a later cancellation changes nothing.
+func (iterator *rIterator) nextContext() (time.Time, bool) {
+	sig := iterator.sig
+	if sig.stopped || iterator.ended {
+		return time.Time{}, false
+	}
+	if iterator.finished && iterator.remain.Len() == 0 {
+		iterator.ended = true
+		return time.Time{}, false
+	}
+	iterator.generate()
+	if sig.stopped {
+		iterator.halt()
+		return time.Time{}, false
+	}
+	v, ok := iterator.remain.Pop()
+	if !ok {
+		iterator.ended = true
+		return time.Time{}, false
+	}
+	if !iterator.nested && sig.deliver() {
+		iterator.halt()
+		return time.Time{}, false
+	}
+	return v, true
+}
+
+// emptyNext yields nothing.
+func emptyNext() (time.Time, bool) { return time.Time{}, false }
+
+func nilErr() error { return nil }
+
+// IteratorContext returns an iterator over the rule's occurrences that stops when ctx is done.
+// Until then, next yields exactly what Iterator yields. Once ctx is done, next returns false from
+// then on, and anything already computed is discarded. A call to next returns an occurrence only if
+// ctx was not done when it last checked. err returns ctx.Err() if iteration stopped because ctx was
+// done, and nil if the rule ran out of occurrences. The outcome is fixed when it happens: once next
+// has returned false at the end of the rule, or the rule has nothing left, cancelling ctx doesn't
+// change err. Call err after next returns false, from the goroutine that iterates; an iterator is
+// not safe for concurrent use. ctx must not be nil.
+func (r *RRule) IteratorContext(ctx context.Context) (next Next, err func() error) {
+	next, err, _ = r.iteratorContext(ctx)
+	return next, err
+}
+
+// iteratorContext also returns the stop signal, so tests can install hooks.
+func (r *RRule) iteratorContext(ctx context.Context) (Next, func() error, *stopSignal) {
+	if ctx == nil {
+		panic("rrule: nil Context")
+	}
+	done := ctx.Done()
+	if done == nil {
+		return r.Iterator(), nilErr, nil
+	}
+	c := &contextIterator{signal: stopSignal{ctx: ctx, done: done, budget: pollUnits}}
+	sig := &c.signal
+	if signalCreated != nil {
+		signalCreated(sig)
+	}
+	if sig.poll("start", true) || r.empty {
+		return emptyNext, sig.errValue, sig
+	}
+	c.rIterator.sig = sig
+	r.initIterator(&c.rIterator)
+	if sig.stopped {
+		return emptyNext, sig.errValue, sig
+	}
+	return c.rIterator.nextContext, sig.errValue, sig
+}
+
 // Iterator return an iterator for RRule
 func (r *RRule) Iterator() Next {
 	if r.empty {
@@ -1317,11 +1864,29 @@ func (r *RRule) Iterator() Next {
 
 func (r *RRule) newIterator() *rIterator {
 	iterator := &rIterator{}
+	r.initIterator(iterator)
+	return iterator
+}
+
+// newIteratorSignal builds an iterator charging its setup to sig.
+func (r *RRule) newIteratorSignal(sig *stopSignal) *rIterator {
+	iterator := &rIterator{sig: sig}
+	r.initIterator(iterator)
+	return iterator
+}
+
+// initIterator positions a new iterator at DTSTART.
+func (r *RRule) initIterator(iterator *rIterator) {
 	iterator.year, iterator.month, iterator.day = r.anchor.year, r.anchor.month, r.anchor.day
 	iterator.hour, iterator.minute, iterator.second = r.anchor.hour, r.anchor.minute, r.anchor.second
 	iterator.weekday = toPyWeekday(r.anchor.utc().Weekday())
 
-	iterator.ii = iterInfo{rrule: r}
+	eval, stopped := r.evaluationRule(iterator)
+	iterator.ii = iterInfo{rrule: eval}
+	if stopped {
+		return
+	}
+	iterator.charge(366, "rebuild")
 	iterator.ii.rebuild(iterator.year, iterator.month)
 
 	if r.freq < HOURLY {
@@ -1333,10 +1898,10 @@ func (r *RRule) newIterator() *rIterator {
 			iterator.timeset = nil
 		} else {
 			iterator.ii.fillTimeSet(&iterator.timeset, r.freq, iterator.hour, iterator.minute, iterator.second)
+			iterator.charge(len(iterator.timeset), "timeset")
 		}
 	}
 	iterator.count = r.count
-	return iterator
 }
 
 // All returns all occurrences of the RRule.
@@ -1369,6 +1934,45 @@ func (r *RRule) Before(dt time.Time, inc bool) time.Time {
 // It is only supported second precision.
 func (r *RRule) After(dt time.Time, inc bool) time.Time {
 	return after(r.Iterator(), dt, inc)
+}
+
+// AfterN returns up to n occurrences after dt, in order, from one walk.
+// The inc keyword defines what happens if dt is an occurrence: with inc == true it is the
+// first one returned. Fewer than n are returned when the rule ends first, and none when
+// n <= 0. As in After, dt is compared as given: occurrences are whole seconds, so with a
+// sub-second dt, AfterN(dt, n, true) starts at the next whole second.
+func (r *RRule) AfterN(dt time.Time, n int, inc bool) []time.Time {
+	if n <= 0 {
+		return []time.Time{}
+	}
+	return afterN(r.Iterator(), dt, n, inc)
+}
+
+// Count returns the number of occurrences of the rule without keeping them. The rule must
+// have COUNT or UNTIL; otherwise Count returns 0 and ErrUnbounded at once. Count walks
+// every occurrence, so a rule such as FREQ=SECONDLY with a distant UNTIL takes as long as
+// iterating it. To count under a deadline, count the values of IteratorContext. If there
+// are more occurrences than an int holds, which is possible on 32-bit platforms, Count
+// returns 0 and an error.
+func (r *RRule) Count() (int, error) {
+	if !r.bounded() {
+		return 0, ErrUnbounded
+	}
+	return countOccurrences(r.Iterator())
+}
+
+// Contains reports whether dt is an occurrence of the rule. Instants are compared at
+// second precision, in any location; a time with a sub-second part is never an occurrence.
+// The walk stops at the first occurrence at or after dt.
+func (r *RRule) Contains(dt time.Time) bool {
+	return isOccurrence(r.Iterator(), dt)
+}
+
+// bounded reports whether iteration ends at COUNT or an explicit UNTIL. With no UNTIL,
+// buildRRule sets until to DTSTART plus the largest Duration, which keeps a sub-second
+// fraction; an explicit UNTIL is truncated to whole seconds, so the two never coincide.
+func (r *RRule) bounded() bool {
+	return r.count > 0 || !r.until.Equal(r.dtstart.Add(time.Duration(1<<63-1)))
 }
 
 // DTStart set a new DTSTART for the rule and recalculates the timeset if needed.

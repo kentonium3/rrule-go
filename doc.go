@@ -21,4 +21,8 @@
 // iterator of that rule or set that is still in use gives unspecified results,
 // even in one goroutine; create a new iterator. A Set iterator copies the
 // set's RDATE and EXDATE lists when it is created.
+//
+// A rule built with NewRRule from another rule's OrigOptions shares that rule's option
+// slices: writing into an element of one changes the other's options and String(), and can
+// change its occurrences. Use RRule.Clone or Set.Clone to derive an independent value.
 package rrule
