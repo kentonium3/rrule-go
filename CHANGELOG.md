@@ -51,17 +51,17 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
       the context, and nil if the schedule ran out. The outcome is fixed when
       it happens, so a later cancellation can't relabel a finished iteration.
   - **`BetweenContext(ctx, after, before, inc)`** returns what `Between`
-    returns, with a nil error. If `ctx` is done first, it returns the context's
-    error and the values found so far. That list is incomplete, so don't use it
+    returns, with a nil error. If it sees `ctx` done before it finishes, it
+    returns the context's error and the values found so far. That list is incomplete, so don't use it
     as the answer.
   - **When the stop takes effect:** the context is checked after a bounded
     amount of work, not only between occurrences. A stop therefore takes effect
     while a sparse or never-matching rule is still searching, typically within
     a millisecond. In a `Set`, the check also runs while merging RDATEs and
     skipping EXDATEs.
-  - **What a stop does not cover:** building a `Set`'s iterator sorts its RDATE
-    and EXDATE lists before the first check, and `Between` keeps appending
-    values the caller asked for.
+  - **What a stop does not cover:** building a `Set`'s iterator copies and
+    sorts its RDATE and EXDATE lists without checking the context, and
+    `BetweenContext` keeps appending values the caller asked for.
   - **Unchanged:** existing methods and their output.
   - **Performance:** repeated values in a BY list, such as
     `BYYEARDAY=366,366,…`, are now evaluated once. Output is unchanged.

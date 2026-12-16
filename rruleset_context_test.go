@@ -345,7 +345,7 @@ func TestBetweenContextPublicPrefix(t *testing.T) {
 // TestSetIteratorContextEndFoundAfterCancel pins the rule (no entry
 // poll): a call that finds the schedule has run out, within one budget,
 // reports a natural end even if ctx was cancelled before it. The caller has
-// every value, so the nil error is accurate. Post-merge review, 2026-12-16.
+// every value, so the nil error is accurate.
 func TestSetIteratorContextEndFoundAfterCancel(t *testing.T) {
 	at := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
 	excluded := &Set{}

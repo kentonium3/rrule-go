@@ -11,8 +11,8 @@ import (
 )
 
 // TestCloneDifferential checks Clone over random parsed rules and sets: a clone
-// reads back and iterates like its original (SC-001), and random changes to
-// either side leave the other's public surface as recorded (SC-002). It is
+// reads back and iterates like its original, and random changes to either
+// side leave the other's public surface as recorded. It is
 // deterministic for a seed; a case that cannot be drained within the bounds
 // fails, because the generator only builds rules that match often.
 
