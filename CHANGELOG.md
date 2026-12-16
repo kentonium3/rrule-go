@@ -30,7 +30,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   `AfterN(dt, n, inc)` returns up to n occurrences after `dt` from one walk,
   where n calls to `After` walked from the start each time. `Count()` returns
   the number of occurrences without keeping them, as `len(All())` would; it
-  walks every occurrence. A rule, or a set's RRULE, with neither COUNT nor
+  walks every occurrence, and returns an error if the count does not fit in
+  an `int`, which is possible on 32-bit platforms. A rule, or a set's RRULE, with neither COUNT nor
   UNTIL makes it return 0 and the new `ErrUnbounded` at once (test with
   `errors.Is`); a set without an RRULE is always counted. `Contains(dt)`
   reports whether `dt` is an occurrence, comparing instants at second

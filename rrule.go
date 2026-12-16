@@ -219,7 +219,7 @@ func buildRRule(arg ROption) RRule {
 	r.untilKey = civilKey(margin.Year(), margin.Month(), margin.Day(), marginHour*3600+marginMinute*60+marginSecond)
 
 	r.wkst = arg.Wkst.weekday
-	r.bysetpos = distinctInts(arg.Bysetpos)
+	r.bysetpos = arg.Bysetpos
 
 	if len(arg.Byweekno) == 0 &&
 		len(arg.Byyearday) == 0 &&
@@ -237,14 +237,16 @@ func buildRRule(arg ROption) RRule {
 			arg.Byweekday = []Weekday{{weekday: toPyWeekday(r.anchor.utc().Weekday())}}
 		}
 	}
-	// The evaluation lists below are deduplicated into new slices, so that a
-	// repeated value costs what one value costs (kentonium3/rrule-go#38).
-	// Each is used only for membership, a mask or a BYSETPOS selection that
-	// already merges equal instants. OrigOptions, Options and String() keep
-	// the lists as given.
-	r.bymonth = distinctInts(arg.Bymonth)
-	r.byyearday = distinctInts(arg.Byyearday)
-	r.byeaster = distinctInts(boundEaster(arg.Byeaster))
+	// BYSETPOS, BYMONTH, BYYEARDAY, BYEASTER and BYWEEKNO share the option
+	// slices, as they always have: a write into one before an iterator is built
+	// is evaluated, and String() shows it. Each iterator removes their repeats
+	// (see evaluationRule). The other lists are private copies, so they are
+	// deduplicated here, and a repeated value costs what one value costs
+	// (kentonium3/rrule-go#38). OrigOptions, Options and String() keep every
+	// list as given.
+	r.bymonth = arg.Bymonth
+	r.byyearday = arg.Byyearday
+	r.byeaster = arg.Byeaster
 	for _, mday := range distinctInts(arg.Bymonthday) {
 		if mday > 0 {
 			r.bymonthday = append(r.bymonthday, mday)
@@ -252,7 +254,7 @@ func buildRRule(arg ROption) RRule {
 			r.bynmonthday = append(r.bynmonthday, mday)
 		}
 	}
-	r.byweekno = distinctInts(arg.Byweekno)
+	r.byweekno = arg.Byweekno
 	for _, wday := range arg.Byweekday {
 		if wday.n == 0 || r.freq > MONTHLY {
 			r.byweekday = append(r.byweekday, wday.weekday)
@@ -318,8 +320,8 @@ func uniqueInts(values []int) []int {
 	return unique
 }
 
-// distinctReach covers every validated BY value and every BYEASTER offset
-// boundEaster keeps.
+// distinctReach covers every validated BY value and every BYEASTER offset that
+// can apply.
 const distinctReach = easterReach + 1
 
 // distinctInts returns values without repeats, in first-seen order. It returns
@@ -378,30 +380,115 @@ func distinctWeekdays(values []Weekday) []Weekday {
 // wherever Easter falls.
 const easterReach = 373
 
-// boundEaster drops BYEASTER offsets that can never apply in any year. If none
-// is left, it keeps one such offset, so the BYEASTER filter still rejects every
-// day as the given list did.
-func boundEaster(offsets []int) []int {
-	inRange := true
-	for _, offset := range offsets {
-		if offset < -easterReach+7 || offset > easterReach {
-			inRange = false
+// evaluationRule returns the rule an iterator evaluates: r itself, or, when the
+// lists r shares with its options hold a repeated value or a BYEASTER offset
+// that can never apply, a copy of r with those lists reduced. The lists are
+// read when each iterator is built, so evaluation follows a write into the
+// shared option slices made before then. The scan is charged to the iterator,
+// so a cancellation can stop it; then it reports true and the iterator is
+// halted.
+func (r *RRule) evaluationRule(iterator *rIterator) (*RRule, bool) {
+	bysetpos, stopped := evaluationList(r.bysetpos, false, iterator)
+	if stopped {
+		return r, true
+	}
+	bymonth, stopped := evaluationList(r.bymonth, false, iterator)
+	if stopped {
+		return r, true
+	}
+	byyearday, stopped := evaluationList(r.byyearday, false, iterator)
+	if stopped {
+		return r, true
+	}
+	byeaster, stopped := evaluationList(r.byeaster, true, iterator)
+	if stopped {
+		return r, true
+	}
+	byweekno, stopped := evaluationList(r.byweekno, false, iterator)
+	if stopped {
+		return r, true
+	}
+	if sameList(bysetpos, r.bysetpos) && sameList(bymonth, r.bymonth) && sameList(byyearday, r.byyearday) &&
+		sameList(byeaster, r.byeaster) && sameList(byweekno, r.byweekno) {
+		return r, false
+	}
+	reduced := *r
+	reduced.bysetpos, reduced.bymonth, reduced.byyearday = bysetpos, bymonth, byyearday
+	reduced.byeaster, reduced.byweekno = byeaster, byweekno
+	return &reduced, false
+}
+
+// sameList reports whether a and b are the same slice.
+func sameList(a, b []int) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// evaluationChunk is how many list values are scanned per charge.
+const evaluationChunk = 1024
+
+// evaluationList returns values without repeats, in first-seen order; for
+// BYEASTER it also drops offsets that can never apply, and a list made only of
+// them becomes one offset that matches no day. It returns values itself,
+// allocating nothing, when there is nothing to remove, and never writes into
+// values. Its storage is bounded by the range of valid values, not by
+// len(values).
+func evaluationList(values []int, easter bool, iterator *rIterator) ([]int, bool) {
+	if len(values) == 0 || len(values) == 1 && !easter {
+		return values, false
+	}
+	low, high := -distinctReach, distinctReach
+	if easter {
+		low, high = -easterReach+7, easterReach
+	}
+	var seen [2*distinctReach + 1]bool
+	clean := true
+	for i, value := range values {
+		if i%evaluationChunk == 0 && iterator.charge(chargeSize(len(values)-i), "dedupe") {
+			return values, true
+		}
+		if value < low || value > high || seen[value+distinctReach] {
+			clean = false
 			break
 		}
+		seen[value+distinctReach] = true
 	}
-	if inRange {
-		return offsets
+	if clean {
+		return values, false
 	}
-	kept := offsets[:0:0]
-	for _, offset := range offsets {
-		if offset >= -easterReach+7 && offset <= easterReach {
-			kept = append(kept, offset)
+	seen = [2*distinctReach + 1]bool{}
+	size := len(values)
+	if size > len(seen) {
+		size = len(seen)
+	}
+	kept := make([]int, 0, size)
+	for i, value := range values {
+		if i%evaluationChunk == 0 && iterator.charge(chargeSize(len(values)-i), "dedupe") {
+			return values, true
+		}
+		if value < low || value > high {
+			if easter {
+				continue
+			}
+			// Not a valid BY value, so not from the parser or NewRRule: a
+			// later write. Keep it, as a list that never matches it.
+			return uniqueInts(values), false
+		}
+		if !seen[value+distinctReach] {
+			seen[value+distinctReach] = true
+			kept = append(kept, value)
 		}
 	}
-	if len(kept) == 0 && len(offsets) != 0 {
-		return []int{easterReach + 1}
+	if len(kept) == 0 {
+		return []int{easterReach + 1}, false
 	}
-	return kept
+	return kept, false
+}
+
+func chargeSize(remaining int) int {
+	if remaining > evaluationChunk {
+		return evaluationChunk
+	}
+	return remaining
 }
 
 // validateBounds checks the RRule's options are within the boundaries defined
@@ -1794,7 +1881,11 @@ func (r *RRule) initIterator(iterator *rIterator) {
 	iterator.hour, iterator.minute, iterator.second = r.anchor.hour, r.anchor.minute, r.anchor.second
 	iterator.weekday = toPyWeekday(r.anchor.utc().Weekday())
 
-	iterator.ii = iterInfo{rrule: r}
+	eval, stopped := r.evaluationRule(iterator)
+	iterator.ii = iterInfo{rrule: eval}
+	if stopped {
+		return
+	}
 	iterator.charge(366, "rebuild")
 	iterator.ii.rebuild(iterator.year, iterator.month)
 
@@ -1848,7 +1939,8 @@ func (r *RRule) After(dt time.Time, inc bool) time.Time {
 // AfterN returns up to n occurrences after dt, in order, from one walk.
 // The inc keyword defines what happens if dt is an occurrence: with inc == true it is the
 // first one returned. Fewer than n are returned when the rule ends first, and none when
-// n <= 0. Times are compared at second precision, as After does.
+// n <= 0. As in After, dt is compared as given: occurrences are whole seconds, so with a
+// sub-second dt, AfterN(dt, n, true) starts at the next whole second.
 func (r *RRule) AfterN(dt time.Time, n int, inc bool) []time.Time {
 	if n <= 0 {
 		return []time.Time{}
@@ -1859,12 +1951,14 @@ func (r *RRule) AfterN(dt time.Time, n int, inc bool) []time.Time {
 // Count returns the number of occurrences of the rule without keeping them. The rule must
 // have COUNT or UNTIL; otherwise Count returns 0 and ErrUnbounded at once. Count walks
 // every occurrence, so a rule such as FREQ=SECONDLY with a distant UNTIL takes as long as
-// iterating it. To count under a deadline, count the values of IteratorContext.
+// iterating it. To count under a deadline, count the values of IteratorContext. If there
+// are more occurrences than an int holds, which is possible on 32-bit platforms, Count
+// returns 0 and an error.
 func (r *RRule) Count() (int, error) {
 	if !r.bounded() {
 		return 0, ErrUnbounded
 	}
-	return countOccurrences(r.Iterator()), nil
+	return countOccurrences(r.Iterator())
 }
 
 // Contains reports whether dt is an occurrence of the rule. Instants are compared at

@@ -425,13 +425,13 @@ func (set *Set) AfterN(dt time.Time, n int, inc bool) []time.Time {
 // Count returns the number of occurrences of the set, as All returns them: RDATEs added,
 // EXDATEs removed and each instant once (RFC 5545 section 3.8.5.3). A set whose RRULE has
 // no COUNT or UNTIL returns 0 and ErrUnbounded at once; a set with no RRULE is finite.
-// Like RRule.Count, it walks every occurrence; to count under a deadline, count the values of
-// IteratorContext.
+// Like RRule.Count, it walks every occurrence, and returns an error if the count overflows
+// an int; to count under a deadline, count the values of IteratorContext.
 func (set *Set) Count() (int, error) {
 	if set.rrule != nil && !set.rrule.bounded() {
 		return 0, ErrUnbounded
 	}
-	return countOccurrences(set.Iterator()), nil
+	return countOccurrences(set.Iterator())
 }
 
 // Contains reports whether dt is an occurrence of the set, as All returns them: an RRULE

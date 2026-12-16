@@ -202,12 +202,27 @@ func afterN(next Next, dt time.Time, n int, inc bool) []time.Time {
 	return result
 }
 
+// errCountOverflow is returned by Count when there are more occurrences than an int holds,
+// which can happen on 32-bit platforms.
+var errCountOverflow = errors.New("rrule: occurrence count overflows int")
+
+const maxInt = int(^uint(0) >> 1)
+
 // countOccurrences returns how many values next yields, without keeping them.
-func countOccurrences(next Next) int {
+func countOccurrences(next Next) (int, error) {
+	return countUpTo(next, maxInt)
+}
+
+// countUpTo counts the values of next, failing with errCountOverflow if there are more than
+// limit.
+func countUpTo(next Next, limit int) (int, error) {
 	count := 0
 	for {
 		if _, ok := next(); !ok {
-			return count
+			return count, nil
+		}
+		if count == limit {
+			return 0, errCountOverflow
 		}
 		count++
 	}

@@ -418,8 +418,8 @@ func TestDuplicateByValuesCostOneValue(t *testing.T) {
 	if !equalTimes(dup.All(), one.All()) {
 		t.Fatalf("duplicates changed occurrences: %v vs %v", dup.All(), one.All())
 	}
-	if len(dup.byyearday) != 1 {
-		t.Fatalf("evaluation list has %d values, want 1", len(dup.byyearday))
+	if eval, _ := dup.evaluationRule(&rIterator{}); len(eval.byyearday) != 1 || len(dup.byyearday) != 100000 {
+		t.Fatalf("evaluation list has %d values, want 1; the rule's list has %d, want 100000", len(eval.byyearday), len(dup.byyearday))
 	}
 	if len(dup.OrigOptions.Byyearday) != 100000 || strings.Count(dup.String(), "366") != 100000 {
 		t.Fatal("OrigOptions or String() lost the repeated values")
@@ -448,8 +448,8 @@ func TestByeasterOutOfReach(t *testing.T) {
 		offsets = append(offsets, fmt.Sprint(1000000+i))
 	}
 	r := mustRule(t, "DTSTART:20260101T000000Z\nRRULE:FREQ=YEARLY;BYEASTER="+strings.Join(offsets, ",")+";COUNT=1")
-	if len(r.byeaster) != 1 {
-		t.Fatalf("evaluation list has %d offsets, want the single sentinel", len(r.byeaster))
+	if eval, _ := r.evaluationRule(&rIterator{}); len(eval.byeaster) != 1 || len(r.byeaster) != 200000 {
+		t.Fatalf("evaluation list has %d offsets, want the single sentinel; the rule's list has %d, want 200000", len(eval.byeaster), len(r.byeaster))
 	}
 	start := time.Now()
 	if got := r.All(); len(got) != 0 {

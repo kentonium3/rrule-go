@@ -244,7 +244,7 @@ func TestQueryCountStopsAtCount(t *testing.T) {
 		}
 	})
 	calls := 0
-	if got := countOccurrences(countingNext(r.Iterator(), &calls)); got != 10 || calls != 11 {
+	if got, err := countOccurrences(countingNext(r.Iterator(), &calls)); err != nil || got != 10 || calls != 11 {
 		t.Fatalf("countOccurrences = %d after %d calls; want 10 after 11", got, calls)
 	}
 }
