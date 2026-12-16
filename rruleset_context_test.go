@@ -117,13 +117,22 @@ func TestSetIteratorContextOutcome(t *testing.T) {
 			t.Fatalf("first value %v %v", v, ok)
 		}
 		sig.budget = 1
+		stopped, deliveredAfter := false, false
 		sig.hook = func(site string, forced bool) {
-			if site == "dayset" {
+			switch {
+			case site == "dayset":
 				cancel()
+				stopped = true
+			case stopped && site == "deliver":
+				deliveredAfter = true
 			}
 		}
 		if v, ok := next(); ok {
 			t.Fatalf("value %v after the rule's stop", v)
+		}
+		// The merge stops with the rule; it does not go on to offer a value.
+		if deliveredAfter {
+			t.Fatal("the set attempted a delivery after its rule stopped")
 		}
 		if !errors.Is(sig.errValue(), context.Canceled) {
 			t.Fatalf("err = %v, want Canceled, not exhaustion", sig.errValue())
@@ -312,14 +321,14 @@ func TestSetContextConcurrent(t *testing.T) {
 func TestBetweenContextPublicPrefix(t *testing.T) {
 	rule := "DTSTART:20260101T000000Z\nRRULE:FREQ=HOURLY;COUNT=500"
 	r := mustRule(t, rule)
-	set := mustSet(t, rule+"\nRDATE:20260105T003000Z")
+	set := mustSet(t, rule+"\nRDATE:20260102T003000Z")
 	after, before := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
 	for name, c := range map[string]struct {
-		full  []time.Time
+		all   []time.Time
 		query func(context.Context) ([]time.Time, error)
 	}{
-		"rule": {r.Between(after, before, true), func(ctx context.Context) ([]time.Time, error) { return r.BetweenContext(ctx, after, before, true) }},
-		"set":  {set.Between(after, before, true), func(ctx context.Context) ([]time.Time, error) { return set.BetweenContext(ctx, after, before, true) }},
+		"rule": {r.All(), func(ctx context.Context) ([]time.Time, error) { return r.BetweenContext(ctx, after, before, true) }},
+		"set":  {set.All(), func(ctx context.Context) ([]time.Time, error) { return set.BetweenContext(ctx, after, before, true) }},
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
 		delivered := 0
@@ -336,8 +345,16 @@ func TestBetweenContextPublicPrefix(t *testing.T) {
 		got, err := c.query(ctx)
 		signalCreated = nil
 		cancel()
-		if !errors.Is(err, context.Canceled) || len(got) == 0 || len(got) >= len(c.full) || !equalTimes(got, c.full[:len(got)]) {
-			t.Errorf("%s: got %d of %d values, err %v", name, len(got), len(c.full), err)
+		// Every value offered before the stop is delivered, inside the window
+		// or not; the 60th is refused. The query keeps those in the window.
+		var want []time.Time
+		for _, v := range c.all[:59] {
+			if !v.Before(after) && !v.After(before) {
+				want = append(want, v)
+			}
+		}
+		if !errors.Is(err, context.Canceled) || !equalTimes(got, want) {
+			t.Errorf("%s: got %d values %v, want %d %v; err %v", name, len(got), got, len(want), want, err)
 		}
 	}
 }

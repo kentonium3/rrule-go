@@ -236,9 +236,13 @@ func TestIteratorContextConcurrent(t *testing.T) {
 			defer cancel()
 			next, errFn := r.IteratorContext(ctx)
 			if g%2 == 1 {
-				drain(next, 50)
+				if got := drain(next, 50); !equalTimes(got, want[:50]) {
+					t.Errorf("goroutine %d: first 50 values differ", g)
+				}
 				cancel()
-				drain(next, 10)
+				if got := drain(next, 10); len(got) != 0 || !errors.Is(errFn(), context.Canceled) {
+					t.Errorf("goroutine %d: %d values after the cancellation, err %v", g, len(got), errFn())
+				}
 				return
 			}
 			if got := drain(next, 1000); !equalTimes(got, want) || errFn() != nil {
@@ -407,6 +411,23 @@ func TestIteratorContextWorkBetweenPolls(t *testing.T) {
 			t.Errorf("%q: %d units between polls, budget %d, largest charge %d", rule, peak, pollUnits, largest)
 		}
 		t.Logf("%q: %d polls, peak %d units, largest charge %d", rule, polls, peak, largest)
+	}
+
+	// The sparse rule emits nothing, so only a budget poll can see a
+	// cancellation: there must be one, and it must stop the walk.
+	r := mustRule(t, rules[0])
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	next, errFn, sig := r.iteratorContext(ctx)
+	budgetPolls := 0
+	sig.hook = func(site string, forced bool) {
+		if !forced {
+			budgetPolls++
+			cancel()
+		}
+	}
+	if v, ok := next(); ok || budgetPolls == 0 || !errors.Is(errFn(), context.Canceled) {
+		t.Fatalf("value %v %v, %d budget polls, err %v; want a budget poll to stop the walk", v, ok, budgetPolls, errFn())
 	}
 }
 

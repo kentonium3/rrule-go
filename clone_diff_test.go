@@ -13,17 +13,20 @@ import (
 // TestCloneDifferential checks Clone over random parsed rules and sets: a clone
 // reads back and iterates like its original, and random changes to either
 // side leave the other's public surface as recorded. It is
-// deterministic for a seed; a case that cannot be drained within the bounds
-// fails, because the generator only builds rules that match often.
+// deterministic for a seed. A drawn case with more than diffMaxValues values is
+// redrawn, so every comparison covers a whole schedule; one that cannot be
+// drained in time fails, because the generator only builds rules that match
+// often.
 
 var (
 	cloneDiffSeed  = flag.Int64("clonediff.seed", 20261216, "seed for TestCloneDifferential")
-	cloneDiffCases = flag.Int("clonediff.cases", 2000, "cases for TestCloneDifferential (-short uses a quarter)")
+	cloneDiffCases = flag.Int("clonediff.cases", cloneDiffDefaultCases, "cases for TestCloneDifferential (-short uses a quarter)")
 )
 
 const (
-	diffMaxValues = 500
-	diffTimeout   = 2 * time.Second
+	cloneDiffDefaultCases = 2000
+	diffMaxValues         = 500
+	diffTimeout           = 2 * time.Second
 )
 
 // diffSliceFields are the named option slices, with domains whose values
@@ -59,26 +62,40 @@ func diffRange(lo, hi int) []int {
 // drainBounded takes at most diffMaxValues values from an iterator, giving up
 // after diffTimeout.
 func drainBounded(next Next) ([]time.Time, error) {
-	type result struct{ ts []time.Time }
+	type result struct {
+		ts   []time.Time
+		more bool
+	}
 	done := make(chan result, 1)
 	go func() {
 		var ts []time.Time
-		for len(ts) < diffMaxValues {
+		for {
 			v, ok := next()
 			if !ok {
 				break
 			}
+			if len(ts) == diffMaxValues {
+				done <- result{ts, true}
+				return
+			}
 			ts = append(ts, v)
 		}
-		done <- result{ts}
+		done <- result{ts, false}
 	}()
 	select {
 	case r := <-done:
+		if r.more {
+			return nil, errOverCap
+		}
 		return r.ts, nil
 	case <-time.After(diffTimeout):
 		return nil, fmt.Errorf("draining took longer than %v", diffTimeout)
 	}
 }
+
+// errOverCap reports a schedule with more than diffMaxValues values: it cannot
+// be compared in full, so the generator draws another case.
+var errOverCap = fmt.Errorf("more than %d values", diffMaxValues)
 
 // --- generator ---
 
@@ -138,6 +155,8 @@ type diffGen struct {
 	reasons  map[string]int // rejection message, cut at its first colon after 40 bytes
 	// emptyUntil counts drawn rules whose UNTIL came before their first match.
 	emptyUntil int
+	// overCap counts drawn cases with more than diffMaxValues values.
+	overCap int
 }
 
 func (g *diffGen) pick(xs []int) int { return xs[g.rng.Intn(len(xs))] }
@@ -372,7 +391,10 @@ func (g *diffGen) next(i int) (diffCase, error) {
 				reject(err)
 				continue
 			}
-			if occ, err = drainBounded(r.Iterator()); err != nil {
+			if occ, err = drainBounded(r.Iterator()); err == errOverCap {
+				g.overCap++
+				continue
+			} else if err != nil {
 				return diffCase{}, fmt.Errorf("generated rule %q: %v", lines[0]+"\n"+lines[1], err)
 			}
 			if len(occ) == 0 {
@@ -405,9 +427,20 @@ func (g *diffGen) next(i int) (diffCase, error) {
 			}
 		}
 		c := diffCase{text: strings.Join(lines, "\n"), isSet: isSet, form: form, focus: focus}
-		if _, _, err := g.build(c); err != nil {
+		r, s, err := g.build(c)
+		if err != nil {
 			reject(err)
 			continue
+		}
+		if s != nil {
+			if _, err := drainBounded(s.Iterator()); err == errOverCap {
+				g.overCap++
+				continue
+			} else if err != nil {
+				return diffCase{}, fmt.Errorf("generated set %q: %v", c.text, err)
+			}
+		} else if _, err := drainBounded(r.Iterator()); err != nil {
+			return diffCase{}, fmt.Errorf("generated rule %q: %v", c.text, err)
 		}
 		return c, nil
 	}
@@ -759,11 +792,17 @@ func TestCloneDifferential(t *testing.T) {
 			missing = append(missing, f.name)
 		}
 	}
-	if len(missing) > 0 {
+	// A run reduced below the -short size need not reach every field, so its
+	// coverage is reported but not required.
+	if len(missing) > 0 && cases >= cloneDiffDefaultCases/4 {
 		t.Errorf("no case wrote into these option slices: %v", missing)
+	} else if len(missing) > 0 {
+		t.Logf("reduced run: no case wrote into %v", missing)
 	}
 	t.Logf("seed %d: %d cases (%d sets, %d rules), %d mutations; DTSTART forms %v; "+
-		"slice writes %v; %d of %d generated texts rejected; %d rules redrawn as empty before UNTIL",
-		seed, cases, sets, rules, mutations, forms, m.written, g.rejected, g.attempts, g.emptyUntil)
+		"slice writes %v; %d of %d generated texts rejected; %d rules redrawn as empty before UNTIL; "+
+		"%d redrawn as over %d values",
+		seed, cases, sets, rules, mutations, forms, m.written, g.rejected, g.attempts, g.emptyUntil,
+		g.overCap, diffMaxValues)
 	t.Logf("slowest case %v:\n%s", slowest, slowestText)
 }
