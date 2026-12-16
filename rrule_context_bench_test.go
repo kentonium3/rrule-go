@@ -2,6 +2,7 @@ package rrule
 
 import (
 	"context"
+	"errors"
 	"math/rand"
 	"os"
 	"runtime"
@@ -168,7 +169,7 @@ func BenchmarkCancellation(b *testing.B) {
 // building it sorts the RDATE and EXDATE lists before the first check, a
 // documented exclusion. Set priming (finding the rule's first occurrence) is
 // timed by set-priming.
-func latencyWorkloads(t *testing.T) map[string]func(ctx context.Context, ready func()) {
+func latencyWorkloads(t *testing.T) map[string]func(ctx context.Context, ready func()) error {
 	rule := func(s string) contextQueries {
 		r, err := StrToRRule(s)
 		if err != nil {
@@ -180,23 +181,25 @@ func latencyWorkloads(t *testing.T) map[string]func(ctx context.Context, ready f
 		}
 		return c
 	}
-	drainAll := func(c contextQueries) func(ctx context.Context, ready func()) {
-		return func(ctx context.Context, ready func()) {
+	drainAll := func(c contextQueries) func(ctx context.Context, ready func()) error {
+		return func(ctx context.Context, ready func()) error {
 			ready()
-			next, _ := c.IteratorContext(ctx)
+			next, errFn := c.IteratorContext(ctx)
 			drainN(next, 0)
+			return errFn()
 		}
 	}
-	afterSort := func(c contextQueries) func(ctx context.Context, ready func()) {
-		return func(ctx context.Context, ready func()) {
-			next, _ := c.IteratorContext(ctx)
+	afterSort := func(c contextQueries) func(ctx context.Context, ready func()) error {
+		return func(ctx context.Context, ready func()) error {
+			next, errFn := c.IteratorContext(ctx)
 			ready()
 			drainN(next, 0)
+			return errFn()
 		}
 	}
 	// The #38 submitter's two rules end in a few milliseconds without any
 	// cancellation, so they are benchmarks only.
-	w := map[string]func(ctx context.Context, ready func()){
+	w := map[string]func(ctx context.Context, ready func()) error{
 		"secondly":           drainAll(rule("DTSTART:20260101T000000Z\nRRULE:FREQ=SECONDLY")),
 		"rare-secondly-ny":   drainAll(rule("DTSTART;TZID=America/New_York:20260101T000000\nRRULE:FREQ=SECONDLY;INTERVAL=7;BYMONTH=2;BYMONTHDAY=29;BYHOUR=3;BYMINUTE=5;BYSECOND=1")),
 		"timeset-rebuild":    drainAll(rule("DTSTART:20260101T000000Z\nRRULE:FREQ=HOURLY;BYMONTH=12;BYMINUTE=" + benchList(0, 59) + ";BYSECOND=" + benchList(0, 59))),
@@ -209,9 +212,10 @@ func latencyWorkloads(t *testing.T) map[string]func(ctx context.Context, ready f
 		"bysetpos-732":       drainAll(rule("DTSTART;TZID=America/New_York:20260101T000000\nRRULE:FREQ=YEARLY;BYYEARDAY=" + benchList(1, 366) + ";BYHOUR=1,2;BYSETPOS=" + benchList(1, 366) + "," + benchList(-366, -1))),
 	}
 	far := rule("DTSTART:20260101T000000Z\nRRULE:FREQ=HOURLY;BYMINUTE=0,15,30,45")
-	w["far-between-dense"] = func(ctx context.Context, ready func()) {
+	w["far-between-dense"] = func(ctx context.Context, ready func()) error {
 		ready()
-		far.BetweenContext(ctx, time.Date(2400, 6, 1, 0, 0, 0, 0, time.UTC), time.Date(2400, 6, 2, 0, 0, 0, 0, time.UTC), true)
+		_, err := far.BetweenContext(ctx, time.Date(2400, 6, 1, 0, 0, 0, 0, time.UTC), time.Date(2400, 6, 2, 0, 0, 0, 0, time.UTC), true)
+		return err
 	}
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	var many []time.Time
@@ -262,23 +266,42 @@ func TestContextStopLatency(t *testing.T) {
 		var longest time.Duration
 		for i := 0; len(lat) < 20 && i < 200; i++ {
 			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan time.Time, 1)
+			type end struct {
+				at  time.Time
+				err error
+			}
+			done := make(chan end, 1)
 			built := make(chan time.Time, 1)
 			go func() {
-				run(ctx, func() { built <- time.Now() })
-				done <- time.Now()
+				err := run(ctx, func() { built <- time.Now() })
+				done <- end{time.Now(), err}
 			}()
 			began := <-built
-			select {
-			case end := <-done:
+			finished := func(e end) {
 				early++
-				if d := end.Sub(began); d > longest {
+				if d := e.at.Sub(began); d > longest {
 					longest = d
 				}
+			}
+			select {
+			case e := <-done:
+				if e.err != nil {
+					t.Errorf("%s: error %v without a cancellation", name, e.err)
+				}
+				finished(e)
 			case <-time.After(time.Duration(1+rng.Intn(50)) * time.Millisecond):
 				at := time.Now()
 				cancel()
-				lat = append(lat, (<-done).Sub(at))
+				// Only a run that reports the cancellation was interrupted;
+				// one that ended on its own just before is a natural finish.
+				switch e := <-done; {
+				case errors.Is(e.err, context.Canceled):
+					lat = append(lat, e.at.Sub(at))
+				case e.err == nil:
+					finished(e)
+				default:
+					t.Errorf("%s: unexpected error %v", name, e.err)
+				}
 			}
 			cancel()
 		}
