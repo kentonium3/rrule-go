@@ -719,14 +719,17 @@ func (iterator *rIterator) prepare() bool {
 
 		dayset := iterator.dayset
 		filtered := false
+		ordinalWeekdays := iterator.ii.nwdaymask
+		hasByday := len(r.byweekday) != 0 || len(ordinalWeekdays) != 0
 
 		// Do the "hard" work ;-)
 		for dayIndex, day := range dayset {
 			i := day.Int
 			if len(r.bymonth) != 0 && !contains(r.bymonth, iterator.ii.mmask[i]) ||
 				len(r.byweekno) != 0 && iterator.ii.wnomask[i] == 0 ||
-				len(r.byweekday) != 0 && !contains(r.byweekday, iterator.ii.wdaymask[i]) ||
-				len(iterator.ii.nwdaymask) != 0 && iterator.ii.nwdaymask[i] == 0 ||
+				// Plain and ordinal values are alternatives in the same BYDAY list.
+				hasByday && !contains(r.byweekday, iterator.ii.wdaymask[i]) &&
+					(len(ordinalWeekdays) == 0 || ordinalWeekdays[i] == 0) ||
 				len(r.byeaster) != 0 && iterator.ii.eastermask[i] == 0 ||
 				(len(r.bymonthday) != 0 || len(r.bynmonthday) != 0) &&
 					!contains(r.bymonthday, iterator.ii.mdaymask[i]) &&
