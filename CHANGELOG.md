@@ -7,6 +7,12 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Mixed numbered and plain weekdays in `BYDAY` now match either entry**
+  ([#48](https://github.com/kentonium3/rrule-go/issues/48)). Monthly and yearly rules
+  no longer require a date to satisfy both types of weekday filter.
+
 ## [1.12.2] - 2026-12-15
 
 ### Security
