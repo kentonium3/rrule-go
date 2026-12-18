@@ -1,0 +1,12 @@
+{{define "tokens"}}:root{color-scheme:light dark;--bg:#fff;--ink:#14161a;--mute:#5b6266;--rule:#d9dddf;--teal:#0b5d63;--red:#b3261e;--amber:#9a6700;--soft:#f2f6f6;--gap:#fdf1f0}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1416;--ink:#e7ecec;--mute:#9aa5a7;--rule:#263134;--teal:#5cc2c9;--red:#ff7b72;--amber:#e3b341;--soft:#13201f;--gap:#2a1716}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+a{color:var(--teal)}
+nav.site{display:flex;flex-wrap:wrap;gap:4px 22px;padding:14px max(5vw,16px) 0;max-width:calc(1240px + 2 * max(5vw,16px));margin:0 auto;font-size:15px}
+nav.site a{display:inline-block;padding:8px 0;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent}
+nav.site a:hover{color:var(--ink)}
+nav.site a[aria-current=page]{color:var(--ink);font-weight:600;border-bottom-color:var(--teal)}
+nav.site a:focus-visible{outline:2px solid var(--teal);outline-offset:2px}{{end}}
+{{define "nav"}}<nav class="site" aria-label="Site"><a href="index.html"{{if eq . "compare"}} aria-current="page"{{end}}>Feature comparison</a><a href="roadmap.html"{{if eq . "roadmap"}} aria-current="page"{{end}}>Roadmap</a></nav>{{end}}

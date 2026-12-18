@@ -4,7 +4,7 @@ Last updated: December 18, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
-This page lists the planned milestones and what each is meant to contain. It states intent and order, not dates or promises. Release notes and tagged releases record what has actually shipped; see the [changelog](CHANGELOG.md). For a feature-by-feature view of what rrule-go supports next to RFC 5545 and python-dateutil, and which milestone covers each gap, see the [feature comparison](https://kentonium3.github.io/rrule-go/) (also as [plain text](docs/features.md)).
+This page lists the planned milestones and what each is meant to contain. It states intent and order, not dates or promises. Release notes and tagged releases record what has actually shipped; see the [changelog](CHANGELOG.md). For a feature-by-feature view of what rrule-go supports next to RFC 5545 and python-dateutil, and which milestone covers each gap, see the [feature comparison](https://kentonium3.github.io/rrule-go/) (also as [plain text](docs/features.md)). A [formatted version of this roadmap](https://kentonium3.github.io/rrule-go/roadmap.html), linked to the comparison row by row, is on the project site.
 
 ## Milestones
 

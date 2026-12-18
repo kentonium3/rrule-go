@@ -58,6 +58,8 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown milestone", `"planned": "1.12.0"`, `"planned": "1.99.0"`, "not a milestone key"},
 		{"bad basis", `"basis": "source"`, `"basis": "guess"`, "only \"source\""},
 		{"bad milestone key", `"key": "1.12.0"`, `"key": "next"`, "want X.Y.Z"},
+		{"duplicate row id", `"feature": "Index access"`, `"feature": "Folded-lines"`, "same row id"},
+		{"empty row id", `"feature": "Index access"`, `"feature": "—"`, "gives no row id"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !strings.Contains(base, tc.old) {
@@ -175,17 +177,19 @@ func TestCommands(t *testing.T) {
 	dir := t.TempDir()
 	data := filepath.Join(dir, "features.json")
 	mdPath := filepath.Join(dir, "features.md")
-	write := func(s string) {
-		if err := os.WriteFile(data, []byte(s), 0o644); err != nil {
+	rmPath := filepath.Join(dir, "ROADMAP.md")
+	write := func(path, s string) {
+		if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	cmd := func(args ...string) (int, string) {
 		var out, errb bytes.Buffer
-		code := run(append(args, "-data", data, "-md", mdPath), &out, &errb)
+		code := run(append(args, "-data", data, "-md", mdPath, "-roadmap", rmPath), &out, &errb)
 		return code, out.String() + errb.String()
 	}
-	write(base)
+	write(data, base)
+	write(rmPath, roadmapBase)
 	if code, out := cmd("check"); code != 1 {
 		t.Fatalf("check without markdown: %d %s", code, out)
 	}
@@ -194,21 +198,57 @@ func TestCommands(t *testing.T) {
 	}
 	if code, out := cmd("check"); code != 0 {
 		t.Fatalf("check after generate: %d %s", code, out)
+	} else if !strings.Contains(out, rmPath+": valid") {
+		t.Errorf("check does not report the roadmap: %s", out)
 	}
-	write(strings.Replace(base, "\n", "\n\n  ", -1))
+	write(data, strings.Replace(base, "\n", "\n\n  ", -1))
 	if code, out := cmd("check"); code != 0 {
 		t.Fatalf("whitespace-only edit made check fail: %d %s", code, out)
 	}
-	write(strings.Replace(base, "unfold=True", "unfold=true", 1))
+	write(data, strings.Replace(base, "unfold=True", "unfold=true", 1))
 	if code, out := cmd("check"); code != 1 || !strings.Contains(out, "stale") {
 		t.Fatalf("one-character edit to a rendered field passed check: %d %s", code, out)
 	}
+	write(data, base)
 	site := filepath.Join(dir, "site")
 	if code, out := cmd("html", "-o", site); code != 0 {
 		t.Fatalf("html: %d %s", code, out)
 	}
-	if _, err := os.Stat(filepath.Join(site, "index.html")); err != nil {
+	for _, name := range []string{"index.html", "roadmap.html"} {
+		if _, err := os.Stat(filepath.Join(site, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"unsupported Markdown", "## Feedback\n", "## Feedback\n\n<div>x</div>\n", ":13: unsupported Markdown: raw HTML"},
+		{"rejected link", "(features.md)", "(javascript:alert)", `:3: link "javascript:alert"`},
+		{"look-alike host", "https://github.com/kentonium3/rrule-go/issues", "https://github.com.evil.example/kentonium3/rrule-go/issues", `:13: link "https://github.com.evil.example/kentonium3/rrule-go/issues": host`},
+		{"missing repository file", "(features.md)", "(missing.md)", `:3: link "missing.md": no such file`},
+		{"missing milestone row", "| [1.12.0](https://github.com/kentonium3/rrule-go/milestone/6) | Calendar text | Fold lines. | Next |\n", "", "1.12.0 (milestone 6) has no row"},
+		{"mismatched milestone number", "milestone/6)", "milestone/7)", "1.12.0 (milestone 6) has no row"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(roadmapBase, tc.old) {
+				t.Fatalf("fixture lacks %q", tc.old)
+			}
+			write(rmPath, strings.Replace(roadmapBase, tc.old, tc.new, 1))
+			want := tc.want
+			if strings.HasPrefix(want, ":") {
+				want = rmPath + want
+			}
+			for _, args := range [][]string{{"check"}, {"html", "-o", filepath.Join(dir, "bad")}} {
+				if code, out := cmd(args...); code != 1 || !strings.Contains(out, want) {
+					t.Errorf("%s: got %d %q, want 1 and %q", args[0], code, out, want)
+				}
+			}
+		})
+	}
+	write(rmPath, roadmapBase)
+	if err := os.Remove(rmPath); err != nil {
 		t.Fatal(err)
+	}
+	if code, out := cmd("check"); code != 1 || !strings.Contains(out, "ROADMAP.md") {
+		t.Errorf("check without a roadmap: %d %s", code, out)
 	}
 	for _, bad := range [][]string{{}, {"publish"}, {"html"}, {"check", "-o", site}, {"check", "extra"}} {
 		var out bytes.Buffer
@@ -221,7 +261,7 @@ func TestCommands(t *testing.T) {
 // The committed data must be valid and the committed markdown current.
 func TestCommittedFiles(t *testing.T) {
 	var out bytes.Buffer
-	if code := run([]string{"check", "-data", "../../docs/features.json", "-md", "../../docs/features.md"}, &out, &out); code != 0 {
+	if code := run([]string{"check", "-data", "../../docs/features.json", "-md", "../../docs/features.md", "-roadmap", "../../ROADMAP.md"}, &out, &out); code != 0 {
 		t.Fatalf("check on committed files: %s", out.String())
 	}
 }

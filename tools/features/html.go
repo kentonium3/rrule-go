@@ -41,6 +41,9 @@ func renderHTML(doc *Doc) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := t.Parse(siteSource); err != nil {
+		return nil, err
+	}
 	data := struct {
 		*Doc
 		Tallies                        []tally
