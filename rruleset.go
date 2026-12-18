@@ -92,7 +92,9 @@ func (set *Set) dateValueString(t time.Time, p *parsedTime, exdate bool) string 
 // is written as timeToRFCDatetimeStr writes it: in UTC with Z, or as local
 // time with the location's name. Metadata is used only while valid(t).
 func (set *Set) dateTimeValue(t time.Time, p *parsedTime) (params, value string) {
-	if p.valid(t) && p.form != timeFormUTC {
+	// A value whose local digits cannot name it (the second of two repeated
+	// times) is written in UTC below.
+	if p.valid(t) && p.form != timeFormUTC && p.nominal.readsBack(p.location, t) {
 		tzid := p.tzid
 		if p.form == timeFormFloating && set.parsedStart != nil && set.parsedStart.tzid != "" &&
 			p.location == set.parsedStart.location {
@@ -102,10 +104,10 @@ func (set *Set) dateTimeValue(t time.Time, p *parsedTime) (params, value string)
 			return ";TZID=" + tzidParam(tzid), p.nominal.utc().Format(LocalDateTimeFormat)
 		}
 	}
-	if t.Location().String() != "UTC" {
+	if t.Location().String() != "UTC" && localReadsBack(t) {
 		return ";TZID=" + t.Location().String(), t.Format(LocalDateTimeFormat)
 	}
-	return "", t.Format(DateTimeFormat)
+	return "", t.UTC().Format(DateTimeFormat)
 }
 
 // readsBackAsDate reports whether a DATE RDATE, written as DATE, reads back

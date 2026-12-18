@@ -41,8 +41,12 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   EST) and is now 07:30 UTC, written back as `20260308T033000`; Berlin
   `20261025T023000` was 01:30 UTC and is now 00:30 UTC. An EXDATE at such a
   time now removes the occurrence at the corrected instant. This applies in
-  both parsing modes. Times outside a gap or fold, UTC values, and DATE values
-  are unchanged.
+  both parsing modes. Parsing of times outside a gap or fold, UTC values, and
+  DATE values is unchanged. `Set.String()` writes an RDATE or EXDATE at the
+  second of two repeated local times, which local digits cannot name, in UTC,
+  so the text reads back to the same instant (see
+  [docs/limitations.md](docs/limitations.md) for a DATE with a TZID at a
+  repeated midnight).
 
 ## [1.13.0] - 2026-12-16
 

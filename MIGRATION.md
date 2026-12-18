@@ -14,15 +14,17 @@ New York `20260308T023000` is 07:30 UTC instead of 06:30 UTC. A repeated time is
 its first occurrence, so Berlin `20261025T023000` is 00:30 UTC instead of 01:30
 UTC.
 
-Only stored values inside a gap or fold are affected. UTC values, DATE values,
-DTSTART and UNTIL are unchanged. Check them if you:
+Only stored values inside a gap or fold are affected. Parsing of UTC values,
+DATE values, DTSTART and UNTIL is unchanged. Check them if you:
 
 - **store RDATE or EXDATE values near a daylight-saving change.** An EXDATE
   meant to cancel the instance on that day now matches it. An RDATE moves to the
   corrected instant.
 - **compare `String()` output.** A corrected gap value in a loaded zone is
   written from its new instant, so New York `20260308T023000` is written back as
-  `20260308T033000`. It reads back to the same instant.
+  `20260308T033000`. It reads back to the same instant. A value at the second
+  of two repeated local times, such as a time set in code, is
+  written in UTC.
 
 Rule-set text that lists `RDATE;VALUE=PERIOD` values, which v1.13.0 rejected,
 now parses. No change is needed for that.

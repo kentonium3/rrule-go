@@ -88,7 +88,10 @@ back to the same occurrences and text when the set has a DTSTART, prints
 non-empty text, and is parsed again with the same `Parser` (including its
 `Resolver`) and the same default location, except for the DATE RDATE in a zone
 without a loadable name described above, and for any RDATE or EXDATE value whose
-location's written TZID does not load to the same rules. A fixed zone such as
+location's written TZID does not load to the same rules, and for a DATE RDATE
+with a TZID at a second midnight, described under
+[Timezone data and unusual transitions](#timezone-data-and-unusual-transitions).
+A fixed zone such as
 `time.FixedZone("CustomEast", -18000)` is written as `TZID=CustomEast`, which does
 not load, so the text does not parse back. `time.FixedZone("CET", 3600)` is
 written as `TZID=CET`, which loads with summer time, so a floating July value
@@ -110,3 +113,15 @@ of the IANA time zone database (checked against tzdata 2026f). For a location
 that does neither, such as one built from custom TZif data, occurrences near its
 offset changes can have the wrong offset, and a rule with UNTIL can stop before
 an occurrence at or before UNTIL.
+
+A DTSTART set in code at the second of two repeated local times, such as
+`time.Date` gives for some zones, is written by `String()` as its local time with
+its TZID, which RFC 5545 reads as the first of the two, earlier by the size of
+the clock change. Local digits cannot name the second time, and writing DTSTART
+in UTC would lose the zone the rule repeats in, so the earlier first instance is
+the known limit. An RDATE or EXDATE date-time at such a time is written in UTC
+and keeps its instant. In the few zones whose clocks have gone back at
+midnight, such as Asia/Amman until 2022, this includes a DATE value with a TZID
+that Go read as the second midnight: it is written as a UTC date-time on the
+day before, so a DATE EXDATE for its local date no longer removes it after the
+text is read back.
