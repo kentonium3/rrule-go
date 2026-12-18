@@ -9,8 +9,9 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 ## Gaps in rrule-go by milestone
 
 - **[1.14.0: RDATE periods and window queries](https://github.com/kentonium3/rrule-go/milestone/8):** RDATE as PERIOD.
-- **[2.0.0: Composition and larger extensions](https://github.com/kentonium3/rrule-go/milestone/3):** Several RRULEs in one set (needs design); EXRULE (needs design); Result caching (needs design); RSCALE and SKIP (needs design).
-- **Exploratory: listed on the roadmap for feedback, not scheduled:** VTIMEZONE definitions; Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
+- **[1.15.0: VTIMEZONE definitions](https://github.com/kentonium3/rrule-go/milestone/9):** VTIMEZONE definitions.
+- **[1.16.0: RSCALE and SKIP, on request](https://github.com/kentonium3/rrule-go/milestone/10):** RSCALE and SKIP (Gregorian only, when users ask for it).
+- **Exploratory: listed on the roadmap for feedback, not scheduled:** Several RRULEs in one set (opt-in in 1.x; needs design and a user example); EXRULE (opt-in in 1.x; needs design and a user example); Result caching (opt-in in 1.x; needs design and a user example); Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
 - **Not planned: no milestone covers these:** Leap second BYSECOND=60 (a concrete need can reopen it); Index access.
 
 ## Where rrule-go goes further than python-dateutil
@@ -50,11 +51,12 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 | --- | --- | --- | --- | --- |
 | DTSTART as UTC, floating or TZID | Required | Yes | Yes |  |
 | DTSTART as a DATE value | Required | Yes | Yes |  |
+| DTSTART that the rule does not match | Undefined (SHOULD be synchronized) | Yes: Not an occurrence unless the rule matches it | Yes: Not an occurrence unless the rule matches it, as in python-dateutil |  |
 | Ignore BYHOUR, BYMINUTE, BYSECOND with a DATE DTSTART | Required | No: Honoured\: gives 09\:00 | Yes: Ignored\: gives midnight |  |
 | Times in a daylight-saving gap<br>Erratum 4271\: use the offset before the gap | Required | Partial: Daily and longer rules give the instant the erratum requires, written as a wall time that does not exist (02\:30-05\:00). An HOURLY rule across the gap returns 07\:00 UTC twice | Yes: Since v1.10.0; sub-daily rules step in elapsed time |  |
 | Quoted TZID parameter<br>TZID="America/New\_York" | Allowed | Partial: The zone is dropped; times come back without a zone | Yes |  |
 | TZID Go or Python cannot load<br>Windows names such as Eastern Standard Time | Refers to a VTIMEZONE | Partial: tzids mapping argument; names containing spaces, such as Windows names, fail to parse | Yes: Parser.Resolver maps the name to a location |  |
-| VTIMEZONE definitions | Required in a full iCalendar object | Yes: tz.tzical parses it; pass its zones to rrulestr with tzids | No | Exploratory |
+| VTIMEZONE definitions | Required in a full iCalendar object | Yes: tz.tzical parses it; pass its zones to rrulestr with tzids | No | [1.15.0](https://github.com/kentonium3/rrule-go/milestone/9) |
 
 ## Rule sets\: RDATE, EXDATE, several rules (§3.8.5)
 
@@ -63,8 +65,8 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 | RDATE and EXDATE as DATE-TIME | Required | Yes | Yes |  |
 | RDATE and EXDATE as DATE<br>VALUE=DATE | Required | Partial: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight | Yes: Written back as DATE when read without a TZID (an RDATE only while its zone matches the DTSTART's); such a DATE EXDATE excludes its whole date |  |
 | RDATE as PERIOD<br>VALUE=PERIOD | Required | No | No | [1.14.0](https://github.com/kentonium3/rrule-go/milestone/8) |
-| Several RRULEs in one set | Undefined (SHOULD NOT) | Yes: Union of all rules | No: Last rule wins | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
-| EXRULE | Removed in 5545 (was in RFC 2445) | Yes: Evaluated | No: Parsed, then ignored | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
+| Several RRULEs in one set | Undefined (SHOULD NOT) | Yes: Union of all rules | No: Last rule wins | Exploratory, opt-in in 1.x; needs design and a user example |
+| EXRULE | Removed in 5545 (was in RFC 2445) | Yes: Evaluated | No: Parsed, then ignored | Exploratory, opt-in in 1.x; needs design and a user example |
 
 ## Calendar text
 
@@ -86,7 +88,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 | Membership test<br>Is this time an occurrence? | — | Yes: dt in rule | Yes: Contains(dt) |  |
 | Copy a rule with changes | — | Yes: replace(\*\*kwargs) | Yes: Clone(), then edit OrigOptions and call NewRRule |  |
 | Index access<br>r\[n\], slices | — | Yes | No | Not planned |
-| Result caching | — | Yes: cache=True | No: Every query iterates from the start | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
+| Result caching | — | Yes: cache=True | No: Every query iterates from the start | Exploratory, opt-in in 1.x; needs design and a user example |
 | Concurrent iteration of one value | — | Yes: Iteration keeps its state per iterator; the optional cache is guarded by a lock (from source, not run) | Yes: Race-free since v1.11.1 |  |
 | Stop an evaluation in progress<br>Cancel or time-box iteration and range queries | — | No: A caller can stop between yielded occurrences; between() and after() run to completion (from source, not run) | Yes: IteratorContext and BetweenContext take a context |  |
 
@@ -95,7 +97,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 | Feature | RFC 5545 | python-dateutil | rrule-go | Planned |
 | --- | --- | --- | --- | --- |
 | BYEASTER | Extension | Yes | Yes |  |
-| RSCALE and SKIP<br>RFC 7529\: move a 31st to the end of short months | RFC 7529 | No | No | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
+| RSCALE and SKIP<br>RFC 7529\: move a 31st to the end of short months | RFC 7529 | No | No | [1.16.0](https://github.com/kentonium3/rrule-go/milestone/10), Gregorian only, when users ask for it |
 | Calendar arithmetic<br>relativedelta | — | Yes: dateutil.relativedelta | No | Exploratory |
 | Gap and fold helpers<br>Does this wall time exist, or occur twice? | — | Yes: tz.datetime\_exists, datetime\_ambiguous, resolve\_imaginary | No | Exploratory |
 | Standalone Easter dates<br>Western, Orthodox, Julian | — | Yes: dateutil.easter | Partial: Used only inside BYEASTER | Exploratory |
