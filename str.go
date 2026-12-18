@@ -490,9 +490,11 @@ func strSliceToRRuleSet(lines []string, defaultLoc *time.Location, cfg parseConf
 				return nil, fmt.Errorf("EXRULE: %v", err)
 			}
 		case "RDATE", "EXDATE":
-			ts, parsed, err := parseDates(rule, defaultLoc, cfg.resolver)
+			// Only RDATE in rule-set text accepts VALUE=PERIOD (period.go).
+			ts, parsed, err := parseDates(rule, defaultLoc, cfg.resolver, name == "RDATE")
 			if err != nil {
-				if _, ok := err.(unsupportedValueError); ok || err == errUnterminatedQuote {
+				_, period := err.(*periodError)
+				if _, ok := err.(unsupportedValueError); ok || period || err == errUnterminatedQuote {
 					// These errors name the property.
 					return nil, fmt.Errorf("%s: %w", name, err)
 				}
@@ -523,7 +525,8 @@ func timeToRFCDatetimeStr(time time.Time) string {
 }
 
 // StrToDates parses the value of an RDATE or EXDATE property, with VALUE=DATE
-// or VALUE=DATE-TIME values (VALUE=PERIOD is not supported).
+// or VALUE=DATE-TIME values. VALUE=PERIOD is rejected: a period's end has no
+// place in a []time.Time, so read period RDATEs into a set with Parser.RRuleSet.
 // Accepts string with format: "VALUE=DATE-TIME;[TZID=...]:{time},{time},...,{time}"
 // or simply "{time},{time},...{time}" and parses it to array of dates
 // In case no time zone specified in str, when all dates are parsed in UTC
@@ -534,7 +537,7 @@ func StrToDates(str string) (ts []time.Time, err error) {
 // StrToDatesInLoc same as StrToDates but it consideres default location to parse dates in
 // in case no location specified with TZID parameter
 func StrToDatesInLoc(str string, defaultLoc *time.Location) (ts []time.Time, err error) {
-	ts, _, err = parseDates(unfold(str), defaultLoc, nil)
+	ts, _, err = parseDates(unfold(str), defaultLoc, nil, false)
 	return ts, err
 }
 
@@ -546,19 +549,35 @@ func StrToDatesInLoc(str string, defaultLoc *time.Location) (ts []time.Time, err
 // The metadata slice is nil, or holds an entry for each value: nil unless the
 // value's metadata can change its output (affectsOutput), so ordinary UTC and
 // zoned values cost no allocation.
-func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver) ([]time.Time, []*parsedTime, error) {
+//
+// With allowPeriod, VALUE=PERIOD is accepted and its values are read by
+// parsePeriods; otherwise it is an unsupportedValueError, as before.
+func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver, allowPeriod bool) ([]time.Time, []*parsedTime, error) {
 	str = strings.TrimRight(str, "\r\n")
 	params, value, hasParams, err := splitParamsValue(str)
 	if err != nil {
 		// Callers name the property.
 		return nil, nil, err
 	}
+	var ps []string
+	period := false
+	if hasParams {
+		ps = splitParams(params)
+		if allowPeriod {
+			if period, err = periodValueParams(ps); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	if strings.IndexByte(value, ':') >= 0 {
+		if period {
+			return nil, nil, newPeriodError("bad period: %q", value)
+		}
 		return nil, nil, fmt.Errorf("bad format")
 	}
 	loc, hasTZID, tzid := defaultLoc, false, ""
 	if hasParams {
-		for _, param := range splitParams(params) {
+		for _, param := range ps {
 			name, v, ok := paramParts(param)
 			switch {
 			case !ok:
@@ -571,7 +590,7 @@ func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver) ([
 					tzid = v
 				}
 			case name == "VALUE":
-				if u := asciiUpper(v); u != "DATE-TIME" && u != "DATE" {
+				if u := asciiUpper(v); u != "DATE-TIME" && u != "DATE" && !(period && u == "PERIOD") {
 					// Callers name the property.
 					return nil, nil, unsupportedValueError{v}
 				}
@@ -581,6 +600,9 @@ func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver) ([
 			}
 		}
 	}
+	if period {
+		return parsePeriods(asciiUpper(value), loc, hasTZID, tzid)
+	}
 	values := strings.Split(asciiUpper(value), ",")
 	ts := make([]time.Time, len(values))
 	var parsed []*parsedTime
@@ -588,6 +610,12 @@ func parseDates(str string, defaultLoc *time.Location, resolver TZIDResolver) ([
 		t, err := strToTimeInLoc(datestr, loc)
 		if err != nil {
 			return nil, nil, fmt.Errorf("strToTime failed: %v", err)
+		}
+		if len(datestr) == len(LocalDateTimeFormat) {
+			// A local DATE-TIME in a gap uses the offset before it, and one
+			// in a fold is its first occurrence, as DTSTART resolves (RFC
+			// 5545 section 3.3.5). UTC and DATE values keep the parse above.
+			t = civilFromDigits(datestr).explicit(loc)
 		}
 		ts[i] = t
 		form := datesForm(datestr, t, hasTZID)

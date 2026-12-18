@@ -8,7 +8,6 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 
 ## Gaps in rrule-go by milestone
 
-- **[1.14.0: RDATE periods and window queries](https://github.com/kentonium3/rrule-go/milestone/8):** RDATE as PERIOD.
 - **[1.15.0: VTIMEZONE definitions](https://github.com/kentonium3/rrule-go/milestone/9):** VTIMEZONE definitions.
 - **[1.16.0: RSCALE and SKIP, on request](https://github.com/kentonium3/rrule-go/milestone/10):** RSCALE and SKIP (Gregorian only, when users ask for it).
 - **Exploratory: listed on the roadmap for feedback, not scheduled:** Several RRULEs in one set (opt-in in 1.x; needs design and a user example); EXRULE (opt-in in 1.x; needs design and a user example); Result caching (opt-in in 1.x; needs design and a user example); Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
@@ -25,6 +24,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 - Quoted TZID parameter. python-dateutil: The zone is dropped; times come back without a zone.
 - TZID Go or Python cannot load. python-dateutil: tzids mapping argument; names containing spaces, such as Windows names, fail to parse.
 - RDATE and EXDATE as DATE. python-dateutil: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight.
+- RDATE as PERIOD.
 - Ignore unknown parameters. python-dateutil: Error\: unsupported parm.
 - Write a whole set as text that parses back. python-dateutil: rruleset has no text form.
 - Stop an evaluation in progress. python-dateutil: A caller can stop between yielded occurrences; between() and after() run to completion.
@@ -64,7 +64,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 | --- | --- | --- | --- | --- |
 | RDATE and EXDATE as DATE-TIME | Required | Yes | Yes |  |
 | RDATE and EXDATE as DATE<br>VALUE=DATE | Required | Partial: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight | Yes: Written back as DATE when read without a TZID (an RDATE only while its zone matches the DTSTART's); such a DATE EXDATE excludes its whole date |  |
-| RDATE as PERIOD<br>VALUE=PERIOD | Required | No | No | [1.14.0](https://github.com/kentonium3/rrule-go/milestone/8) |
+| RDATE as PERIOD<br>VALUE=PERIOD | Required | No | Yes: Since v1.14.0\: the period's start is an occurrence |  |
 | Several RRULEs in one set | Undefined (SHOULD NOT) | Yes: Union of all rules | No: Last rule wins | Exploratory, opt-in in 1.x; needs design and a user example |
 | EXRULE | Removed in 5545 (was in RFC 2445) | Yes: Evaluated | No: Parsed, then ignored | Exploratory, opt-in in 1.x; needs design and a user example |
 

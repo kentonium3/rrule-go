@@ -21,6 +21,19 @@ func (c civilFields) utc() time.Time {
 }
 func (c civilFields) clock() int { return c.hour*3600 + c.minute*60 + c.second }
 
+// readsBack reports whether local digits c, read in loc as RFC 5545 section
+// 3.3.5 requires, give the instant t to the second. They do not when t is the
+// second of two repeated local times, which local digits cannot name; a
+// writer then writes t in UTC.
+func (c civilFields) readsBack(loc *time.Location, t time.Time) bool {
+	return c.explicit(loc).Equal(t.Truncate(time.Second))
+}
+
+// localReadsBack reports whether t's own local digits read back as t.
+func localReadsBack(t time.Time) bool {
+	return civilFromTime(t).readsBack(t.Location(), t)
+}
+
 // Parser descriptors are immutable. ROption copies can share them; replacing a
 // part allocates a new container and never changes another copy's descriptor.
 type timeForm uint8
@@ -33,14 +46,18 @@ const (
 )
 
 type parsedTime struct {
-	form     timeForm
+	form timeForm
+	// hasTZID records that a TZID parameter was read; tzid is its value as
+	// read, kept only when a TZIDResolver supplied the location. hasTZID is
+	// declared next to form so that both share one word.
+	hasTZID  bool
 	nominal  civilFields
 	location *time.Location
 	snapshot time.Time
-	// hasTZID records that a TZID parameter was read; tzid is its value as
-	// read, kept only when a TZIDResolver supplied the location.
-	hasTZID bool
-	tzid    string
+	tzid     string
+	// period is the end of an RDATE value read as VALUE=PERIOD, and nil for
+	// every other value (period.go).
+	period *periodEnd
 }
 type parseMetadata struct{ dtstart, until *parsedTime }
 

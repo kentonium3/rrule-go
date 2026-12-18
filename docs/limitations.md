@@ -62,7 +62,6 @@ properties of one component. It does not read VTIMEZONE: a TZID must be a zone
 `time.LoadLocation` can load, or one a `Parser.Resolver` maps. Other properties
 are ignored, together with their folded continuation lines (lines that start
 with a space or tab).
-`VALUE=PERIOD` RDATEs are rejected.
 
 RDATE and EXDATE accept DATE and DATE-TIME values. A DATE value becomes midnight
 in the applicable parsing location. Read without a TZID, it is written back as a
@@ -75,11 +74,29 @@ name, such as a fixed zone, the text does not parse back, as before. Read with a
 it is written back as a midnight date-time, as in earlier versions. Dates added
 with `RDate`, `ExDate`, `SetRDates` or `SetExDates` are written as date-times.
 
+Since v1.14.0, an RDATE in rule-set text (`Parser.RRuleSet`,
+`Parser.RRuleSetFromLines`, `StrToRRuleSet` and the `StrSliceToRRuleSet`
+functions) may also have `VALUE=PERIOD` values: a start date-time with an
+explicit end or a duration. Only the period's start is an occurrence. The end is
+checked to be after the start and is written back by `Set.String()`, but no
+method returns it. A period whose start is changed in code, or that `SetRDates`
+replaces, is written as a plain date-time. EXDATE, `StrToDates` and
+`StrToDatesInLoc` still reject `VALUE=PERIOD`.
+
 For a set read by a `Parser` or a `StrTo…` function, `Set.String()` text parses
 back to the same occurrences and text when the set has a DTSTART, prints
 non-empty text, and is parsed again with the same `Parser` (including its
 `Resolver`) and the same default location, except for the DATE RDATE in a zone
-without a loadable name described above. A set built in code can print text
+without a loadable name described above, and for any RDATE or EXDATE value whose
+location's written TZID does not load to the same rules, and for a DATE RDATE
+with a TZID at a second midnight, described under
+[Timezone data and unusual transitions](#timezone-data-and-unusual-transitions).
+A fixed zone such as
+`time.FixedZone("CustomEast", -18000)` is written as `TZID=CustomEast`, which does
+not load, so the text does not parse back. `time.FixedZone("CET", 3600)` is
+written as `TZID=CET`, which loads with summer time, so a floating July value
+read at 09:00 in that default location (08:00 UTC) reads back at 07:00 UTC; for a
+period this moves its start and its end alike. A set built in code can print text
 that strict parsing rejects (see the conformance notes above). A set without a
 DTSTART is anchored when it is built, so only its text is stable.
 
@@ -96,3 +113,15 @@ of the IANA time zone database (checked against tzdata 2026f). For a location
 that does neither, such as one built from custom TZif data, occurrences near its
 offset changes can have the wrong offset, and a rule with UNTIL can stop before
 an occurrence at or before UNTIL.
+
+A DTSTART set in code at the second of two repeated local times, such as
+`time.Date` gives for some zones, is written by `String()` as its local time with
+its TZID, which RFC 5545 reads as the first of the two, earlier by the size of
+the clock change. Local digits cannot name the second time, and writing DTSTART
+in UTC would lose the zone the rule repeats in, so the earlier first instance is
+the known limit. An RDATE or EXDATE date-time at such a time is written in UTC
+and keeps its instant. In the few zones whose clocks have gone back at
+midnight, such as Asia/Amman until 2022, this includes a DATE value with a TZID
+that Go read as the second midnight: it is written as a UTC date-time on the
+day before, so a DATE EXDATE for its local date no longer removes it after the
+text is read back.

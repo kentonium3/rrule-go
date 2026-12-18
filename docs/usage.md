@@ -131,6 +131,30 @@ section 3.3.10): `DTSTART;VALUE=DATE:20260101` with `RRULE:FREQ=DAILY;BYHOUR=9`
 gives occurrences at midnight. With a DATE-TIME DTSTART, `BYSECOND=60`, a leap second, is
 accepted and never occurs, because Go time has no second 60.
 
+### Periods
+
+Since v1.14.0 an RDATE in rule-set text may list periods (`VALUE=PERIOD`), each a
+start date-time with an explicit end or a duration. The start is the occurrence,
+and `String()` writes the period back:
+
+```go
+set, err := rrule.Parser{}.RRuleSet(`DTSTART:20260101T090000Z
+RRULE:FREQ=WEEKLY;COUNT=2
+RDATE;VALUE=PERIOD:20260110T090000Z/PT1H`)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(set.All())
+// [2026-01-01 09:00:00 +0000 UTC 2026-01-08 09:00:00 +0000 UTC 2026-01-10 09:00:00 +0000 UTC]
+fmt.Println(set.String())
+// DTSTART:20260101T090000Z
+// RRULE:FREQ=WEEKLY;COUNT=2
+// RDATE;VALUE=PERIOD:20260110T090000Z/PT1H
+```
+
+A period whose end is not after its start, or whose duration is zero, negative or
+malformed, is an error in both modes. EXDATE values cannot be periods.
+
 ## Handle errors
 
 Handle construction and parsing errors. The inherited demonstrations below omit

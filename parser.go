@@ -32,6 +32,8 @@ type Parser struct {
 	// BYHOUR, BYMINUTE and BYSECOND have no effect; a DATE EXDATE without a
 	// TZID excludes every occurrence on its date; and a line that starts with a
 	// space or tab continues the line before, even one the parser ignores.
+	// RDATE and EXDATE date-times in a daylight-saving gap or fold resolve as
+	// RFC 5545 section 3.3.5 requires, as DTSTART does.
 	Lenient bool
 
 	// Resolver, if set, maps TZID values that time.LoadLocation cannot load.

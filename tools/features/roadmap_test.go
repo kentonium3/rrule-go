@@ -305,8 +305,8 @@ func TestRoadmapMilestones(t *testing.T) {
 	}{
 		{"missing row", func(s string) string { return row16.ReplaceAllString(s, "") }, []string{"1.16.0 (milestone 10)", "no row"}},
 		{"mismatched number", func(s string) string {
-			return strings.Replace(s, "[1.15.0](https://github.com/kentonium3/rrule-go/milestone/9)", "[1.15.0](https://github.com/kentonium3/rrule-go/milestone/8)", 1)
-		}, []string{"1.15.0 (milestone 9)", "milestone 8 is 1.14.0"}},
+			return strings.Replace(s, "[1.16.0](https://github.com/kentonium3/rrule-go/milestone/10)", "[1.16.0](https://github.com/kentonium3/rrule-go/milestone/9)", 1)
+		}, []string{"1.16.0 (milestone 10)", "milestone 9 is 1.15.0"}},
 		{"not a milestone link", func(s string) string {
 			return strings.Replace(s, "[1.14.0](https://github.com/kentonium3/rrule-go/milestone/8)", "1.14.0", 1)
 		}, []string{"ROADMAP.md:13:", "Milestone cell"}},
