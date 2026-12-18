@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: December 16, 2026
+Last updated: December 18, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
@@ -10,11 +10,10 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
+| [1.14.0](https://github.com/kentonium3/rrule-go/milestone/8) | RDATE periods and window queries | Accept RDATE values of type PERIOD ([§3.8.5.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.2)): the period's start becomes an occurrence, and `Set.String()` writes the value back as PERIOD ([#56](https://github.com/kentonium3/rrule-go/issues/56)). Start `Between` near its window instead of at DTSTART, for rules where that gives exactly the same result, if measurements show a worthwhile gain ([#41](https://github.com/kentonium3/rrule-go/issues/41)). | Next |
 | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3) | Composition and larger extensions | Candidate work that needs user examples and design first; see below. A major version will mark a deliberate compatibility boundary, not merely new features. | Needs design |
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.
-
-**Planned, milestone not yet chosen:** RDATE values of type PERIOD ([§3.8.5.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.2)). The period's start becomes an occurrence, and `Set.String()` writes the value back as PERIOD ([#34](https://github.com/kentonium3/rrule-go/issues/34)).
 
 **Not planned:** the leap second `BYSECOND=60`. Rules with it are accepted, but second 60 never occurs, because Go's `time` package has no leap seconds. A concrete need can reopen this.
 

@@ -8,8 +8,9 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 
 ## Gaps in rrule-go by milestone
 
+- **[1.14.0: RDATE periods and window queries](https://github.com/kentonium3/rrule-go/milestone/8):** RDATE as PERIOD.
 - **[2.0.0: Composition and larger extensions](https://github.com/kentonium3/rrule-go/milestone/3):** Several RRULEs in one set (needs design); EXRULE (needs design); Result caching (needs design); RSCALE and SKIP (needs design).
-- **Exploratory: listed on the roadmap for feedback, not scheduled:** VTIMEZONE definitions; RDATE as PERIOD (milestone not yet chosen); Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
+- **Exploratory: listed on the roadmap for feedback, not scheduled:** VTIMEZONE definitions; Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
 - **Not planned: no milestone covers these:** Leap second BYSECOND=60 (a concrete need can reopen it); Index access.
 
 ## Where rrule-go goes further than python-dateutil
@@ -61,7 +62,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.13.0, checked on 2026-
 | --- | --- | --- | --- | --- |
 | RDATE and EXDATE as DATE-TIME | Required | Yes | Yes |  |
 | RDATE and EXDATE as DATE<br>VALUE=DATE | Required | Partial: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight | Yes: Written back as DATE when read without a TZID (an RDATE only while its zone matches the DTSTART's); such a DATE EXDATE excludes its whole date |  |
-| RDATE as PERIOD<br>VALUE=PERIOD | Required | No | No | Exploratory, milestone not yet chosen |
+| RDATE as PERIOD<br>VALUE=PERIOD | Required | No | No | [1.14.0](https://github.com/kentonium3/rrule-go/milestone/8) |
 | Several RRULEs in one set | Undefined (SHOULD NOT) | Yes: Union of all rules | No: Last rule wins | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 | EXRULE | Removed in 5545 (was in RFC 2445) | Yes: Evaluated | No: Parsed, then ignored | [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3), needs design |
 

@@ -7,6 +7,11 @@
   },
   "milestones": [
     {
+      "key": "1.14.0",
+      "number": 8,
+      "title": "RDATE periods and window queries"
+    },
+    {
       "key": "2.0.0",
       "number": 3,
       "title": "Composition and larger extensions"
@@ -291,8 +296,7 @@
           "rrulego": {
             "status": "no"
           },
-          "planned": "exploratory",
-          "planNote": "milestone not yet chosen"
+          "planned": "1.14.0"
         },
         {
           "feature": "Several RRULEs in one set",
