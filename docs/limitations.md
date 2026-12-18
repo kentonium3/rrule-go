@@ -1,6 +1,6 @@
 # Supported boundaries and known limitations
 
-These describe the maintained v1.12.0 implementation. They are not a promise of
+These describe the maintained v1.13.0 implementation. They are not a promise of
 complete iCalendar component support. The [changelog](../CHANGELOG.md) owns
 release-specific corrections, and the [time-zone guide](timezones.md) explains
 date/time behavior.
@@ -28,13 +28,15 @@ date/time behavior.
 `All()` materializes the resulting slice. Large recurrence sets can therefore
 use substantial memory. An iterator avoids accumulating the entire output, but
 limiting emitted results alone does not bound the search for a never-matching
-occurrence. The public iterator has no context/cancellation parameter.
+occurrence. To bound that search in time, use `IteratorContext` or
+`BetweenContext` with a context that has a deadline or can be cancelled: the
+context is checked during the search, not only between occurrences.
 
-Unreachable sub-daily clock selections terminate, and UTC rules that never match
-stop at their effective UNTIL boundary. The corresponding scan optimization is
-limited to UTC DTSTART; a never-matching rule in another location can still scan
-to year 9999. Do not treat COUNT as a general CPU-cost limit. Applications handling
-untrusted rules should retain their own validation and resource boundaries.
+Unreachable sub-daily clock selections terminate. A rule that matches rarely or
+never stops once no later occurrence can be at or before its UNTIL, in every time
+zone; without UNTIL it stops at the default horizon described above. Do not treat
+COUNT as a general CPU-cost limit. Applications handling untrusted rules should
+retain their own validation and resource boundaries.
 
 ## Sets and text parsing
 
@@ -87,8 +89,10 @@ an application scheduling/notification service.
 ## Timezone data and unusual transitions
 
 Named zones require usable timezone data in the Go deployment environment.
-Transition handling is tested against several real zones, half-hour changes and
-synthetic timezone data. Its local transition profiling assumes isolated
-transitions within a 72-hour window; it does not guarantee every possible custom
-or historical sequence of discontinuities. Review unusual custom-zone use
-against its actual rules rather than relying only on the zone's name.
+Occurrences are computed in the location of DTSTART. The library supports a
+location whose UTC offset is constant, such as any `time.FixedZone`, or stays
+within 24 hours of UTC and changes at most once in any 72 hours, as in every zone
+of the IANA time zone database (checked against tzdata 2026f). For a location
+that does neither, such as one built from custom TZif data, occurrences near its
+offset changes can have the wrong offset, and a rule with UNTIL can stop before
+an occurrence at or before UNTIL.

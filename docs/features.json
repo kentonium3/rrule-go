@@ -7,9 +7,19 @@
   },
   "milestones": [
     {
-      "key": "2.0.0",
-      "number": 3,
-      "title": "Composition and larger extensions"
+      "key": "1.14.0",
+      "number": 8,
+      "title": "RDATE periods and window queries"
+    },
+    {
+      "key": "1.15.0",
+      "number": 9,
+      "title": "VTIMEZONE definitions"
+    },
+    {
+      "key": "1.16.0",
+      "number": 10,
+      "title": "RSCALE and SKIP, on request"
     }
   ],
   "sections": [
@@ -184,6 +194,19 @@
           }
         },
         {
+          "feature": "DTSTART that the rule does not match",
+          "kind": "rfc-other",
+          "rfc": "Undefined (SHOULD be synchronized)",
+          "dateutil": {
+            "status": "yes",
+            "note": "Not an occurrence unless the rule matches it"
+          },
+          "rrulego": {
+            "status": "yes",
+            "note": "Not an occurrence unless the rule matches it, as in python-dateutil"
+          }
+        },
+        {
           "feature": "Ignore BYHOUR, BYMINUTE, BYSECOND with a DATE DTSTART",
           "kind": "rfc",
           "rfc": "Required",
@@ -248,7 +271,7 @@
           "rrulego": {
             "status": "no"
           },
-          "planned": "exploratory"
+          "planned": "1.15.0"
         }
       ]
     },
@@ -291,8 +314,7 @@
           "rrulego": {
             "status": "no"
           },
-          "planned": "exploratory",
-          "planNote": "milestone not yet chosen"
+          "planned": "1.14.0"
         },
         {
           "feature": "Several RRULEs in one set",
@@ -306,8 +328,8 @@
             "status": "no",
             "note": "Last rule wins"
           },
-          "planned": "2.0.0",
-          "planNote": "needs design"
+          "planned": "exploratory",
+          "planNote": "opt-in in 1.x; needs design and a user example"
         },
         {
           "feature": "EXRULE",
@@ -321,8 +343,8 @@
             "status": "no",
             "note": "Parsed, then ignored"
           },
-          "planned": "2.0.0",
-          "planNote": "needs design"
+          "planned": "exploratory",
+          "planNote": "opt-in in 1.x; needs design and a user example"
         }
       ]
     },
@@ -487,8 +509,8 @@
             "status": "no",
             "note": "Every query iterates from the start"
           },
-          "planned": "2.0.0",
-          "planNote": "needs design"
+          "planned": "exploratory",
+          "planNote": "opt-in in 1.x; needs design and a user example"
         },
         {
           "feature": "Concurrent iteration of one value",
@@ -546,8 +568,8 @@
           "rrulego": {
             "status": "no"
           },
-          "planned": "2.0.0",
-          "planNote": "needs design"
+          "planned": "1.16.0",
+          "planNote": "Gregorian only, when users ask for it"
         },
         {
           "feature": "Calendar arithmetic",

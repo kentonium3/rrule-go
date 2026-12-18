@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: December 16, 2026
+Last updated: December 18, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
@@ -10,19 +10,20 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
-| [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3) | Composition and larger extensions | Candidate work that needs user examples and design first; see below. A major version will mark a deliberate compatibility boundary, not merely new features. | Needs design |
+| [1.14.0](https://github.com/kentonium3/rrule-go/milestone/8) | RDATE periods and window queries | Accept RDATE values of type PERIOD ([§3.8.5.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.2)): the period's start becomes an occurrence, and `Set.String()` writes the value back as PERIOD ([#56](https://github.com/kentonium3/rrule-go/issues/56)). Start `Between` near its window instead of at DTSTART, for rules where that gives exactly the same result, if measurements show a worthwhile gain ([#41](https://github.com/kentonium3/rrule-go/issues/41)). | Next |
+| [1.15.0](https://github.com/kentonium3/rrule-go/milestone/9) | VTIMEZONE definitions | Turn a VTIMEZONE definition ([§3.6.5](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.5)) into a `*time.Location` that `Parser.Resolver` can return, for calendar files that carry their own time zones instead of IANA names. This is the last RFC 5545 gap after 1.14.0. | Planned, design first |
+| [1.16.0](https://github.com/kentonium3/rrule-go/milestone/10) | RSCALE and SKIP | [RFC 7529](https://www.rfc-editor.org/rfc/rfc7529.html) `RSCALE=GREGORIAN` with `SKIP=BACKWARD` or `SKIP=FORWARD`, which move an occurrence on a missing date (such as the 31st of a short month) instead of skipping it. Rules without them are unchanged. | When users ask for it |
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.
-
-**Planned, milestone not yet chosen:** RDATE values of type PERIOD ([§3.8.5.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.2)). The period's start becomes an occurrence, and `Set.String()` writes the value back as PERIOD ([#34](https://github.com/kentonium3/rrule-go/issues/34)).
 
 **Not planned:** the leap second `BYSECOND=60`. Rules with it are accepted, but second 60 never occurs, because Go's `time` package has no leap seconds. A concrete need can reopen this.
 
 ## Needs design before scheduling
 
-- **Several rules in one schedule.** `Set` holds one inclusion rule, and assigning another replaces it. A composition API could merge independent schedules into one ordered stream with exclusions, which is python-dateutil's largest remaining advantage. RFC 5545 leaves several RRULE properties in one component undefined ([§3.8.5.3](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.3)), so this would be an application-level extension. Open questions: a new type or an additive API, how each component keeps its own DTSTART, COUNT, UNTIL and time zone, what is copied or shared, and how composite schedules are serialized.
-- **Recurring exclusions (EXRULE).** RFC 5545 removed EXRULE ([Appendix A.3](https://www.rfc-editor.org/rfc/rfc5545.html#appendix-A.3)); the parser reads it but evaluation ignores it. It could follow composition as an explicit extension if there is demand.
-- **Skipping invalid dates (RFC 7529 SKIP).** Monthly rules on the 29th to 31st skip short months, as RFC 5545 requires. [RFC 7529](https://www.rfc-editor.org/rfc/rfc7529.html) adds `SKIP=BACKWARD` and `SKIP=FORWARD` to move such occurrences instead.
+Each of these can ship in 1.x as an opt-in addition: existing rules and sets keep their current results unless a caller asks for the new behavior. Each waits for a concrete user example.
+
+- **Several rules in one schedule.** `Set` holds one inclusion rule, and assigning another replaces it. A composition API could merge independent schedules into one ordered stream with exclusions, which is python-dateutil's largest remaining advantage. RFC 5545 leaves several RRULE properties in one component undefined ([§3.8.5.3](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.3)), so this would be an application-level extension. Open questions: a new type or a parser option, how each component keeps its own DTSTART, COUNT, UNTIL and time zone, what is copied or shared, and how composite schedules are serialized.
+- **Recurring exclusions (EXRULE).** RFC 5545 removed EXRULE ([Appendix A.3](https://www.rfc-editor.org/rfc/rfc5545.html#appendix-A.3)); the parser reads it but evaluation ignores it. It could follow composition as an explicit extension.
 - **Optional caching.** Repeated queries start a fresh iteration. A benchmark study on realistic workloads comes before any cache design.
 
 ## Exploratory
@@ -35,9 +36,12 @@ These are proposals for feedback, not an implementation queue. Each needs a conc
 | Public gap and fold utilities | Applications need to inspect nonexistent or repeated wall times before building a schedule. |
 | Standalone Easter calculations | Consumers need Western, Orthodox or Julian Easter beyond the internal BYEASTER support. |
 | Broader ISO 8601 parsing | Week dates or other forms beyond the RFC 5545 formats and Go's layouts. |
-| VTIMEZONE support | Calendar imports that carry time zone definitions instead of IANA names. A substantial design. |
 
 Recreating Go's time zone facilities, or full python-dateutil parity, is not a goal.
+
+## Version 2.0
+
+No 2.0 is scheduled. Every item above fits in 1.x without breaking existing callers. A 2.0 is reserved for changes that can't be made any other way, such as how an unset `ROption` time is represented, or the defaults for several RRULEs and EXRULE. It would use the module path `github.com/kentonium3/rrule-go/v2`, so a program can import both versions while it migrates. Release candidates would come first, and 1.x would keep receiving fixes for a stated period.
 
 ## How we choose work
 
