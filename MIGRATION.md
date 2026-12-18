@@ -1,9 +1,31 @@
 # Migration guide
 
 This guide covers releases that need action from consumers, newest first:
-[v1.12.0 calendar text](#v1120-calendar-text), the
+[v1.14.0 gap and fold times](#v1140-rdate-and-exdate-times-in-a-daylight-saving-gap-or-fold), [v1.12.0 calendar text](#v1120-calendar-text), the
 [v1.11.0 parsing changes](#v1110-parsing-rejects-non-conforming-rules) and the
 [v1.9.0 module path change](#v190-the-module-path-changes).
+
+## v1.14.0: RDATE and EXDATE times in a daylight-saving gap or fold
+
+RDATE, EXDATE, `StrToDates` and `StrToDatesInLoc` date-times at a local time
+that is skipped or repeated by a daylight-saving change now resolve as DTSTART
+does, in both parsing modes. A skipped time uses the offset before the gap, so
+New York `20260308T023000` is 07:30 UTC instead of 06:30 UTC. A repeated time is
+its first occurrence, so Berlin `20261025T023000` is 00:30 UTC instead of 01:30
+UTC.
+
+Only stored values inside a gap or fold are affected. UTC values, DATE values,
+DTSTART and UNTIL are unchanged. Check them if you:
+
+- **store RDATE or EXDATE values near a daylight-saving change.** An EXDATE
+  meant to cancel the instance on that day now matches it. An RDATE moves to the
+  corrected instant.
+- **compare `String()` output.** A corrected gap value in a loaded zone is
+  written from its new instant, so New York `20260308T023000` is written back as
+  `20260308T033000`. It reads back to the same instant.
+
+Rule-set text that lists `RDATE;VALUE=PERIOD` values, which v1.13.0 rejected,
+now parses. No change is needed for that.
 
 ## v1.12.1: case folding and RRULE lines without a colon
 

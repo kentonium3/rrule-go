@@ -33,14 +33,18 @@ const (
 )
 
 type parsedTime struct {
-	form     timeForm
+	form timeForm
+	// hasTZID records that a TZID parameter was read; tzid is its value as
+	// read, kept only when a TZIDResolver supplied the location. hasTZID is
+	// declared next to form so that both share one word.
+	hasTZID  bool
 	nominal  civilFields
 	location *time.Location
 	snapshot time.Time
-	// hasTZID records that a TZID parameter was read; tzid is its value as
-	// read, kept only when a TZIDResolver supplied the location.
-	hasTZID bool
-	tzid    string
+	tzid     string
+	// period is the end of an RDATE value read as VALUE=PERIOD, and nil for
+	// every other value (period.go).
+	period *periodEnd
 }
 type parseMetadata struct{ dtstart, until *parsedTime }
 

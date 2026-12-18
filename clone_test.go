@@ -1070,9 +1070,10 @@ var cloneFieldPolicy = map[string]map[string]string{
 	"Weekday":       {"weekday": "value", "n": "value"},
 	"civilFields":   {"year": "value", "month": "value", "day": "value", "hour": "value", "minute": "value", "second": "value"},
 	"parseMetadata": {"dtstart": "share", "until": "share"},
+	"periodEnd":     {"end": "value", "endUTC": "value", "duration": "value"},
 	"parsedTime": {
 		"form": "value", "nominal": "value", "location": "share", "snapshot": "value",
-		"hasTZID": "value", "tzid": "value",
+		"hasTZID": "value", "tzid": "value", "period": "share",
 	},
 }
 
@@ -1085,6 +1086,9 @@ var cloneSharedImmutable = map[reflect.Type]string{
 	// Built once by the parser. Set.DTStart, Set.RRule and the ROption
 	// setters replace the pointer; nothing writes through it.
 	reflect.TypeOf(parsedTime{}): "parse record",
+	// The end of an RDATE PERIOD value, built once by the parser and never
+	// written after (period.go).
+	reflect.TypeOf(periodEnd{}): "parse record",
 	// Go treats a *time.Location as immutable once it is built.
 	reflect.TypeOf(time.Location{}): "time zone",
 }

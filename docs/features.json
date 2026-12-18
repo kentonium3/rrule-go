@@ -7,11 +7,6 @@
   },
   "milestones": [
     {
-      "key": "1.14.0",
-      "number": 8,
-      "title": "RDATE periods and window queries"
-    },
-    {
       "key": "1.15.0",
       "number": 9,
       "title": "VTIMEZONE definitions"
@@ -312,9 +307,9 @@
             "status": "no"
           },
           "rrulego": {
-            "status": "no"
-          },
-          "planned": "1.14.0"
+            "status": "yes",
+            "note": "Since v1.14.0: the period's start is an occurrence"
+          }
         },
         {
           "feature": "Several RRULEs in one set",

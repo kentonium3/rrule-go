@@ -7,6 +7,43 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+### Added
+
+- **RDATE values of type PERIOD**
+  ([#56](https://github.com/kentonium3/rrule-go/issues/56)). Rule-set text
+  (`Parser.RRuleSet`, `Parser.RRuleSetFromLines`, `StrToRRuleSet` and the
+  `StrSliceToRRuleSet` functions) accepts `RDATE;VALUE=PERIOD` in both
+  parsing modes, where v1.13.0 rejected the whole set with
+  `RDATE: unsupported VALUE=PERIOD`. A period is a start date-time with an
+  explicit end (`20260110T090000Z/20260110T100000Z`) or a positive duration
+  (`20260110T090000Z/PT1H`), with or without a TZID, and one line may list
+  several. Each period's start is an occurrence, like a date-time RDATE: it is
+  merged with the rule's occurrences, appears once, and an equal EXDATE removes
+  it. `Set.String()` writes each period back as `RDATE;VALUE=PERIOD`, keeping
+  its duration (sign and digits as written, letters upper-cased) or its end at
+  the same instant, so the text parses back to the same set, with the location
+  exceptions that
+  [docs/limitations.md](docs/limitations.md) gives for every RDATE value. A
+  period whose end is not after its start, whose duration is zero, negative or
+  malformed, or whose start is a DATE is rejected in both modes with an error
+  that names RDATE. EXDATE, `StrToDates` and `StrToDatesInLoc` still reject
+  `VALUE=PERIOD`.
+
+### Fixed
+
+- **RDATE and EXDATE times in a daylight-saving gap or fold**
+  ([#58](https://github.com/kentonium3/rrule-go/issues/58)). A zoned or
+  floating RDATE, EXDATE or `StrToDates` date-time at a local time that does
+  not exist, or that occurs twice, now resolves as RFC 5545 section 3.3.5
+  requires and as DTSTART already did: a time in a spring-forward gap uses the
+  UTC offset before the gap, and a repeated time is its first occurrence. For
+  example, `RDATE;TZID=America/New_York:20260308T023000` was 06:30 UTC (01:30
+  EST) and is now 07:30 UTC, written back as `20260308T033000`; Berlin
+  `20261025T023000` was 01:30 UTC and is now 00:30 UTC. An EXDATE at such a
+  time now removes the occurrence at the corrected instant. This applies in
+  both parsing modes. Times outside a gap or fold, UTC values, and DATE values
+  are unchanged.
+
 ## [1.13.0] - 2026-12-16
 
 ### Added

@@ -68,23 +68,44 @@ func parsedAt(ps []*parsedTime, i int) *parsedTime {
 // it is written in its own zone as earlier versions did, which keeps its date
 // for DATE EXDATE matching. As before, a zone without a loadable name (a fixed
 // zone, say) does not read back from that form.
+//
+// An RDATE read as VALUE=PERIOD is written as a period (periodValueString).
 func (set *Set) dateValueString(t time.Time, p *parsedTime, exdate bool) string {
 	if p.valid(t) {
-		tzid := p.tzid
-		if p.form == timeFormFloating && set.parsedStart != nil && set.parsedStart.tzid != "" &&
-			p.location == set.parsedStart.location {
-			tzid = set.parsedStart.tzid
-		}
 		switch {
 		case p.form == timeFormDate && !p.hasTZID:
 			if exdate || set.dtstart.IsZero() || set.readsBackAsDate(t, p) {
 				return ";VALUE=DATE:" + p.nominal.utc().Format(DateFormat)
 			}
-		case tzid != "" && p.form != timeFormUTC:
-			return ";TZID=" + tzidParam(tzid) + ":" + p.nominal.utc().Format(LocalDateTimeFormat)
+		case p.period != nil && !exdate:
+			return set.periodValueString(t, p)
 		}
 	}
-	return timeToRFCDatetimeStr(t)
+	params, value := set.dateTimeValue(t, p)
+	return params + ":" + value
+}
+
+// dateTimeValue returns the parameters (empty, or ";TZID=...") and the value
+// of an RDATE or EXDATE written as a date-time. A local time in a zone a
+// TZIDResolver supplied, named on the value or inherited by a floating value
+// from a resolved DTSTART, is written as read with that TZID. Everything else
+// is written as timeToRFCDatetimeStr writes it: in UTC with Z, or as local
+// time with the location's name. Metadata is used only while valid(t).
+func (set *Set) dateTimeValue(t time.Time, p *parsedTime) (params, value string) {
+	if p.valid(t) && p.form != timeFormUTC {
+		tzid := p.tzid
+		if p.form == timeFormFloating && set.parsedStart != nil && set.parsedStart.tzid != "" &&
+			p.location == set.parsedStart.location {
+			tzid = set.parsedStart.tzid
+		}
+		if tzid != "" {
+			return ";TZID=" + tzidParam(tzid), p.nominal.utc().Format(LocalDateTimeFormat)
+		}
+	}
+	if t.Location().String() != "UTC" {
+		return ";TZID=" + t.Location().String(), t.Format(LocalDateTimeFormat)
+	}
+	return "", t.Format(DateTimeFormat)
 }
 
 // readsBackAsDate reports whether a DATE RDATE, written as DATE, reads back
@@ -106,9 +127,11 @@ func (set *Set) readsBackAsDate(t time.Time, p *parsedTime) bool {
 // change what dateValueString writes or what isDateOnly reports: a DATE value
 // without a TZID, a floating value (which may inherit a resolved DTSTART
 // zone) or a value in a zone a TZIDResolver supplied. A UTC value or a value
-// in a loaded zone is written the same without it.
+// in a loaded zone is written the same without it. A value read as
+// VALUE=PERIOD always keeps its metadata, which holds the period's end.
 func (p *parsedTime) affectsOutput() bool {
-	return p.form == timeFormDate && !p.hasTZID || p.form == timeFormFloating || p.tzid != ""
+	return p.form == timeFormDate && !p.hasTZID || p.form == timeFormFloating || p.tzid != "" ||
+		p.period != nil
 }
 
 // isDateOnly reports a DATE value read without a TZID: as an EXDATE it

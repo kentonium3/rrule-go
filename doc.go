@@ -1,6 +1,10 @@
 // Package rrule computes the occurrences of iCalendar recurrence rules (RFC
 // 5545 RRULE, RDATE and EXDATE).
 //
+// RDATE and EXDATE values may be DATE or DATE-TIME values. Since v1.14.0, an
+// RDATE in rule-set text may also list VALUE=PERIOD values; each period's start
+// is an occurrence, and Set.String writes the period back.
+//
 // # Concurrency
 //
 // Iterating an RRule or Set (Iterator, All, Between, Before and After) does not
@@ -34,4 +38,10 @@
 // database (checked against tzdata 2026f). For a location that does neither, such as
 // one built from custom TZif data, occurrences near its offset changes can have the
 // wrong offset, and a rule with UNTIL can stop before an occurrence at or before UNTIL.
+//
+// A DATE-TIME read in a zone at a local time that does not exist, in a
+// daylight-saving gap, uses the UTC offset before the gap; a local time that
+// occurs twice, in a fold, is its first occurrence (RFC 5545 section 3.3.5).
+// This holds for DTSTART and, since v1.14.0, for RDATE and EXDATE values
+// (including period starts and ends) and StrToDates values.
 package rrule
