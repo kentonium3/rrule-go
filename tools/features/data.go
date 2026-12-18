@@ -137,6 +137,7 @@ func validate(doc *Doc) error {
 		bad("sections: none")
 	}
 	names := map[string]bool{}
+	ids := map[string]string{}
 	for i, s := range doc.Sections {
 		where := fmt.Sprintf("sections[%d]", i)
 		text(where+".title", s.Title, true)
@@ -150,6 +151,14 @@ func validate(doc *Doc) error {
 				bad("%s: duplicate feature name", rw)
 			}
 			names[strings.ToLower(r.Feature)] = true
+			switch id := r.ID(); {
+			case id == "f-":
+				bad("%s: feature name gives no row id; it needs a letter or digit", rw)
+			case ids[id] != "":
+				bad("%s: same row id %q as %q", rw, id, ids[id])
+			default:
+				ids[id] = r.Feature
+			}
 			text(rw+".detail", r.Detail, false)
 			text(rw+".rfc", r.RFC, true)
 			if !kinds[r.Kind] {

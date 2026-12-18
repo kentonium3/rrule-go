@@ -1,6 +1,7 @@
 name: Pages
 
-# Publishes the feature comparison (docs/features.json) to GitHub Pages.
+# Publishes the feature comparison (docs/features.json) and the roadmap
+# (ROADMAP.md) to GitHub Pages.
 # Deploys only from main of the public repository; the development
 # repository and other branches build and check but never deploy.
 
@@ -9,6 +10,7 @@ on:
     branches: [main]
     paths:
       - 'docs/features.json'
+      - 'ROADMAP.md'
       - 'go.mod'
       - 'tools/features/**'
       - '.github/workflows/pages.yml'
@@ -23,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build feature comparison
+    name: Build feature comparison and roadmap
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

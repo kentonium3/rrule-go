@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{plain .Title}}</title>
+<meta name="description" content="The planned milestones for the rrule-go recurrence library, the work that needs design before scheduling, and how work is chosen.">
+<style>
+{{template "tokens"}}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.band+.band{padding-top:0}
+.wrap{max-width:1240px;margin:0 auto}
+.band+.band .wrap{border-top:1px solid var(--rule);padding-top:clamp(24px,4vw,44px)}
+h1,h2,h3{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:400}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px}
+h2{font-size:clamp(24px,2.6vw,30px);line-height:1.2;margin:0 0 14px}
+h3{font-size:20px;line-height:1.25;margin:22px 0 8px}
+p,li,td,th{overflow-wrap:break-word}
+p,ul.list,.tbl{max-width:72ch}
+p{margin:0 0 12px}
+.hero p{font-size:17px}
+ul.list{padding-left:1.2em;margin:0 0 12px}
+ul.list li{margin-bottom:10px}
+code{font:.88em/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--soft);padding:.08em .32em;border-radius:3px;overflow-wrap:anywhere}
+hr{border:0;border-top:1px solid var(--rule);margin:24px 0}
+.small{font-size:14px;color:var(--mute)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;margin:4px 0 24px}
+.card{display:flex;flex-direction:column;gap:10px;padding:18px 20px 20px;border:1px solid var(--rule);border-top:3px solid var(--teal)}
+.card header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px}
+.card h3{font-size:30px;line-height:1.05;margin:0;letter-spacing:-.01em}
+.card h3 a{text-decoration:none}
+.card h3 a:hover{text-decoration:underline}
+.status{font:600 13px/1.3 system-ui,sans-serif;padding:3px 10px;border-radius:999px;background:var(--soft);color:var(--teal);border:1px solid var(--rule)}
+.card .theme{font-weight:600;margin:0}
+.card p{margin:0;max-width:none}
+.cmp{margin-top:auto;padding-top:10px;border-top:1px solid var(--rule);font-size:14px}
+.cmp h4{margin:0 0 6px;font:600 12px/1.3 system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.cmp ul{margin:0;padding-left:1.1em}
+.cmp li{margin-bottom:3px}
+.note{color:var(--mute)}
+.tbl{max-width:none;margin:0 0 16px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+thead th{text-align:left;font-weight:600;font-size:14px;border-bottom:2px solid var(--ink);padding:8px 10px;vertical-align:bottom}
+td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
+td:first-child{width:34%;font-weight:500}
+@media(max-width:600px){table{font-size:14px}.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.stack tr{display:block;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:block;width:auto;border:0;padding:3px 0}.stack td:not(:first-child)::before{content:attr(data-l);display:block;color:var(--mute);font-size:13px}}
+</style>
+</head>
+<body>
+{{template "nav" "roadmap"}}
+<header class="band hero"><div class="wrap">
+<h1>{{template "inl" .Title}}</h1>
+{{template "blocks" .Intro}}
+</div></header>
+{{range .Sections}}<section class="band" id="{{.ID}}"><div class="wrap">
+<h2>{{template "inl" .Title}}</h2>
+{{template "blocks" .Blocks}}
+</div></section>
+{{end}}<footer class="band"><div class="wrap"><p class="small">This page is generated from <a href="https://github.com/kentonium3/rrule-go/blob/main/ROADMAP.md">ROADMAP.md</a>, which is the plain-text copy.</p></div></footer>
+</body>
+</html>
+{{define "inl"}}{{range .}}{{if eq .Kind "text"}}{{.Text}}{{else if eq .Kind "code"}}<code>{{.Text}}</code>{{else if eq .Kind "strong"}}<strong>{{template "inl" .Kids}}</strong>{{else if eq .Kind "link"}}<a href="{{.Href}}">{{template "inl" .Kids}}</a>{{end}}{{end}}{{end}}
+{{define "blocks"}}{{range .}}{{if eq .Kind "p"}}<p>{{template "inl" .Inl}}</p>
+{{else if eq .Kind "h3"}}<h3>{{template "inl" .Inl}}</h3>
+{{else if eq .Kind "ul"}}<ul class="list">{{range .Items}}
+<li>{{template "inl" .}}</li>{{end}}
+</ul>
+{{else if eq .Kind "hr"}}<hr>
+{{else if eq .Kind "table"}}{{template "table" .}}
+{{else if eq .Kind "cards"}}{{template "cards" .Cards}}
+{{end}}{{end}}{{end}}
+{{define "table"}}<div class="tbl"><table class="stack">
+<thead><tr>{{range .Head}}<th scope="col">{{template "inl" .}}</th>{{end}}</tr></thead>
+<tbody>{{$h := .HeadText}}{{range .Rows}}
+<tr>{{range $j, $c := .}}<td data-l="{{index $h $j}}">{{template "inl" $c}}</td>{{end}}</tr>{{end}}
+</tbody></table></div>{{end}}
+{{define "cards"}}<div class="cards">{{range .}}
+<article class="card">
+<header><h3>{{template "inl" .Version}}</h3><span class="status">{{template "inl" .Status}}</span></header>
+<p class="theme">{{template "inl" .Theme}}</p>
+<p>{{template "inl" .Content}}</p>{{if .Rows}}
+<div class="cmp"><h4>In the feature comparison</h4><ul>{{range .Rows}}<li><a href="index.html#{{.ID}}">{{.Feature}}</a>{{if .PlanNote}} <span class="note">· {{.PlanNote}}</span>{{end}}</li>{{end}}</ul></div>{{end}}
+</article>{{end}}
+</div>{{end}}
