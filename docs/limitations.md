@@ -19,6 +19,10 @@ date/time behavior.
   `UNTIL=00010101T000000Z` is ignored and the default horizon above applies, and
   a set's DTSTART at that instant is treated as absent. An occurrence at that instant is
   returned normally. Use COUNT, or an UNTIL at another instant, instead.
+- Negative years can only be built in code and are outside the supported range.
+  BYEASTER uses the proleptic Gregorian Easter for them. On 32-bit platforms,
+  iteration from a DTSTART far before year -5,000,000 can stop early, because the
+  iterator counts days to year 9999 in an `int`.
 - Go 1.16 remains supported. The fuzz-test file requires Go 1.18 or later.
 - External positional `ROption` literals must use keyed fields in v1.9.0. See
   [migration](../MIGRATION.md) for this and the module-path change.
@@ -37,6 +41,32 @@ never stops once no later occurrence can be at or before its UNTIL, in every tim
 zone; without UNTIL it stops at the default horizon described above. Do not treat
 COUNT as a general CPU-cost limit. Applications handling untrusted rules should
 retain their own validation and resource boundaries.
+
+Since v1.14.0, `Between`, `After`, `AfterN` and `Contains`, on an `RRule` or a
+`Set`, start generating occurrences shortly before the queried instant instead
+of at DTSTART, so that work depends on the window asked for, not on how far it is
+from DTSTART ([#41](https://github.com/kentonium3/rrule-go/issues/41)). Results
+are unchanged. For a rule in a zone other than UTC, finding how far before the
+query to start still takes one step per zone transition between DTSTART's year
+and the query, up to a fixed cap. In these cases the search still starts at DTSTART, and its cost grows
+with the distance from DTSTART, as in v1.13.0:
+
+- a rule with COUNT;
+- a rule whose DTSTART is not in `time.UTC`, in a program built with Go 1.18 or
+  earlier;
+- a `Set` with an RDATE at or after the queried instant whose location is not
+  the rule's DTSTART location, compared as the same `*time.Location`, not by
+  name. The parser usually loads each TZID separately, so this usually
+  includes a parsed `RDATE;TZID=` value, even one that names the rule's own
+  zone. UTC values, and zones a `Parser.Resolver` returns as one shared
+  `*time.Location`, keep the fast path;
+- a location whose lowest UTC offset around the query can't be found exactly:
+  one with more than 16,384 offset changes between DTSTART's year and the
+  query, or custom zone data with an offset change that Go reports
+  ambiguously.
+
+`Iterator`, `IteratorContext`, `All`, `Count`, `Before` and `BetweenContext`
+always start at DTSTART.
 
 ## Sets and text parsing
 

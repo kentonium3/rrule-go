@@ -121,7 +121,24 @@ func timeSliceIterator(s []time.Time) func() (time.Time, bool) {
 	}
 }
 
+// easterCycle is the period of the Gregorian Easter dates easter computes.
+const easterCycle = 5700000
+
 func easter(year int) time.Time {
+	// The formula below is for years 0 and above: with Go's truncating / and
+	// %, a negative year can make h -1 and divide by zero (kentonium3/rrule-go#61).
+	// Its results repeat every 5,700,000 years, a multiple of 400, so a
+	// negative year takes the month and day of the equivalent year in that
+	// range, in its own year. pymod is not used: its r*b check overflows a
+	// 32-bit int with this modulus.
+	if year < 0 {
+		mapped := year % easterCycle
+		if mapped < 0 {
+			mapped += easterCycle
+		}
+		e := easter(mapped)
+		return time.Date(year, e.Month(), e.Day(), 0, 0, 0, 0, time.UTC)
+	}
 	g := year % 19
 	c := year / 100
 	h := (c - c/4 - (8*c+13)/25 + 19*g + 15) % 30

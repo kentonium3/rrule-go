@@ -820,6 +820,22 @@ func prepareTimeSet(set *[]time.Time, length int) {
 }
 
 // rIterator is a iterator of RRule
+//
+// Positioned queries (position in near.go, kentonium3/rrule-go#41) start an
+// iterator at a later period instead of DTSTART's. They give the full walk's
+// values at or after the query instant only while these invariants hold; see
+// docs/design.md:
+//  1. The only state carried from one period to the next is count, pending,
+//     last (with haveLast) and finished. Everything else is a function of the
+//     cursor (year, month, day, clock, weekday), rebuilt or overwritten per
+//     period, a cache keyed by date, or scratch.
+//  2. position's period grid matches advance for every FREQ: the same years,
+//     months, WKST-aligned weeks, days and INTERVAL-spaced clocks.
+//  3. Every candidate instant is a civil time minus an offset sampled in its
+//     day profile's window, [midnight - 1 day, midnight + 2 days] (see
+//     newCivilDay). position's offset range W must cover that window for every
+//     period before the one it starts at; widening the window widens W.
+//  4. COUNT rules are never positioned: count depends on every earlier period.
 type rIterator struct {
 	year    int
 	month   time.Month
@@ -1877,6 +1893,14 @@ func (r *RRule) newIteratorSignal(sig *stopSignal) *rIterator {
 
 // initIterator positions a new iterator at DTSTART.
 func (r *RRule) initIterator(iterator *rIterator) {
+	r.initIteratorAt(iterator, nil)
+}
+
+// initIteratorAt positions a new iterator at DTSTART or, when near is not nil
+// and the rule is eligible at *near, at a later period (see position in
+// near.go). The year tables are built once, at the chosen period. It reports
+// whether the iterator was positioned.
+func (r *RRule) initIteratorAt(iterator *rIterator, near *time.Time) bool {
 	iterator.year, iterator.month, iterator.day = r.anchor.year, r.anchor.month, r.anchor.day
 	iterator.hour, iterator.minute, iterator.second = r.anchor.hour, r.anchor.minute, r.anchor.second
 	iterator.weekday = toPyWeekday(r.anchor.utc().Weekday())
@@ -1884,8 +1908,9 @@ func (r *RRule) initIterator(iterator *rIterator) {
 	eval, stopped := r.evaluationRule(iterator)
 	iterator.ii = iterInfo{rrule: eval}
 	if stopped {
-		return
+		return false
 	}
+	positioned := near != nil && iterator.position(*near)
 	iterator.charge(366, "rebuild")
 	iterator.ii.rebuild(iterator.year, iterator.month)
 
@@ -1902,6 +1927,7 @@ func (r *RRule) initIterator(iterator *rIterator) {
 		}
 	}
 	iterator.count = r.count
+	return positioned
 }
 
 // All returns all occurrences of the RRule.
@@ -1915,7 +1941,7 @@ func (r *RRule) All() []time.Time {
 // With inc == True, they will be included in the list, if they are found in the recurrence set.
 // It is only supported second precision.
 func (r *RRule) Between(after, before time.Time, inc bool) []time.Time {
-	return between(r.Iterator(), after, before, inc)
+	return between(r.iteratorNear(after), after, before, inc)
 }
 
 // Before returns the last recurrence before the given datetime instance,
@@ -1933,7 +1959,7 @@ func (r *RRule) Before(dt time.Time, inc bool) time.Time {
 // With inc == True, if dt itself is an occurrence, it will be returned.
 // It is only supported second precision.
 func (r *RRule) After(dt time.Time, inc bool) time.Time {
-	return after(r.Iterator(), dt, inc)
+	return after(r.iteratorNear(dt), dt, inc)
 }
 
 // AfterN returns up to n occurrences after dt, in order, from one walk.
@@ -1945,7 +1971,7 @@ func (r *RRule) AfterN(dt time.Time, n int, inc bool) []time.Time {
 	if n <= 0 {
 		return []time.Time{}
 	}
-	return afterN(r.Iterator(), dt, n, inc)
+	return afterN(r.iteratorNear(dt), dt, n, inc)
 }
 
 // Count returns the number of occurrences of the rule without keeping them. The rule must
@@ -1965,7 +1991,7 @@ func (r *RRule) Count() (int, error) {
 // second precision, in any location; a time with a sub-second part is never an occurrence.
 // The walk stops at the first occurrence at or after dt.
 func (r *RRule) Contains(dt time.Time) bool {
-	return isOccurrence(r.Iterator(), dt)
+	return isOccurrence(r.iteratorNear(dt), dt)
 }
 
 // bounded reports whether iteration ends at COUNT or an explicit UNTIL. With no UNTIL,
