@@ -298,6 +298,26 @@ func (set *Set) IteratorContext(ctx context.Context) (next Next, err func() erro
 // the rule's iterator and checks it before returning a value; with nil, each
 // of those is one nil check.
 func (set *Set) iterator(sig *stopSignal) Next {
+	return set.iteratorAt(sig, nil)
+}
+
+// iteratorAt is iterator, except that when near is not nil (and sig is nil)
+// the rule's iterator may start near *near instead of at DTSTART
+// (kentonium3/rrule-go#41). Its values at or after *near are then exactly
+// iterator's; values before it may be missing. Only the rule's iterator
+// differs: the RDATE and EXDATE lists, the merge, de-duplication and EXDATE
+// steps are the same.
+//
+// Invariant 5 (the first four are on rIterator): Set ties follow S1. When an
+// RDATE and a rule occurrence are the same instant, the merge returns the one
+// whose source it took a value from last, which depends on values before
+// *near. The two can differ only in Location(). So the rule is positioned
+// only when it is eligible at *near and S1 holds: no RDATE at or after *near
+// has a Location() other than the rule's DTSTART location (pointer
+// comparison; see nearRDatesShareLocation). Every tie at or after *near is
+// then between equal values, and the merge order can't change a returned
+// value or a DATE EXDATE outcome. Otherwise the rule walks from DTSTART.
+func (set *Set) iteratorAt(sig *stopSignal, near *time.Time) Next {
 	rlist := []genItem{}
 	exlist := []genItem{}
 
@@ -334,7 +354,7 @@ func (set *Set) iterator(sig *stopSignal) Next {
 	addGenList(&rlist, timeSliceIterator(rdate))
 	if set.rrule != nil {
 		if sig == nil {
-			addGenList(&rlist, set.rrule.Iterator())
+			addGenList(&rlist, set.ruleIteratorNear(rdate, near))
 		} else {
 			addGenList(&rlist, set.rrule.nestedIterator(sig))
 			if sig.stopped {
@@ -407,6 +427,47 @@ func (set *Set) iterator(sig *stopSignal) Next {
 	}
 }
 
+// ruleIteratorNear returns the rule's iterator for iteratorAt: positioned at
+// *near when the rule is eligible there and S1 holds, and from DTSTART
+// otherwise. rdate is the set's sorted RDATE copy.
+func (set *Set) ruleIteratorNear(rdate []time.Time, near *time.Time) Next {
+	r := set.rrule
+	if near == nil {
+		return r.Iterator()
+	}
+	if r.empty {
+		return emptyNext
+	}
+	// S1 first: it is a scan that builds no iterator, and when it fails the
+	// rule starts at DTSTART without building a positioned iterator first.
+	// Otherwise eligibility (E1 to E6, in position) decides.
+	iterator := &rIterator{}
+	positioned := false
+	if nearRDatesShareLocation(rdate, *near, r.dtstart.Location()) {
+		positioned = r.initIteratorAt(iterator, near)
+	} else {
+		r.initIterator(iterator)
+	}
+	if nearHooks.observe != nil {
+		nearHooks.observe(positioned)
+	}
+	return iterator.next
+}
+
+// nearRDatesShareLocation reports condition S1: every RDATE at or after x in
+// the sorted list rdate has Location() loc, compared by pointer. The parser
+// usually loads each TZID separately, so a parsed RDATE;TZID= usually fails
+// S1 even when it names the rule's zone; UTC values, and zones a
+// Parser.Resolver returns as one shared *time.Location, pass.
+func nearRDatesShareLocation(rdate []time.Time, x time.Time, loc *time.Location) bool {
+	for i := sort.Search(len(rdate), func(i int) bool { return !rdate[i].Before(x) }); i < len(rdate); i++ {
+		if rdate[i].Location() != loc {
+			return false
+		}
+	}
+	return true
+}
+
 // All returns all occurrences of the rrule.Set.
 // It is only supported second precision.
 func (set *Set) All() []time.Time {
@@ -418,7 +479,7 @@ func (set *Set) All() []time.Time {
 // With inc == True, they will be included in the list, if they are found in the recurrence set.
 // It is only supported second precision.
 func (set *Set) Between(after, before time.Time, inc bool) []time.Time {
-	return between(set.Iterator(), after, before, inc)
+	return between(set.iteratorAt(nil, &after), after, before, inc)
 }
 
 // Before Returns the last recurrence before the given datetime instance,
@@ -436,7 +497,7 @@ func (set *Set) Before(dt time.Time, inc bool) time.Time {
 // With inc == True, if dt itself is an occurrence, it will be returned.
 // It is only supported second precision.
 func (set *Set) After(dt time.Time, inc bool) time.Time {
-	return after(set.Iterator(), dt, inc)
+	return after(set.iteratorAt(nil, &dt), dt, inc)
 }
 
 // AfterN returns up to n occurrences of the set after dt, as RRule.AfterN does.
@@ -444,7 +505,7 @@ func (set *Set) AfterN(dt time.Time, n int, inc bool) []time.Time {
 	if n <= 0 {
 		return []time.Time{}
 	}
-	return afterN(set.Iterator(), dt, n, inc)
+	return afterN(set.iteratorAt(nil, &dt), dt, n, inc)
 }
 
 // Count returns the number of occurrences of the set, as All returns them: RDATEs added,
@@ -463,5 +524,5 @@ func (set *Set) Count() (int, error) {
 // occurrence or an RDATE that no EXDATE removes. A DATE EXDATE removes an occurrence whose
 // date, in the location it is given in, is that date.
 func (set *Set) Contains(dt time.Time) bool {
-	return isOccurrence(set.Iterator(), dt)
+	return isOccurrence(set.iteratorAt(nil, &dt), dt)
 }

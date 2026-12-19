@@ -29,6 +29,25 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   that names RDATE. EXDATE, `StrToDates` and `StrToDatesInLoc` still reject
   `VALUE=PERIOD`.
 
+### Changed
+
+- **Performance: queries far from DTSTART no longer walk from DTSTART**
+  ([#41](https://github.com/kentonium3/rrule-go/issues/41)). `Between`,
+  `After`, `AfterN` and `Contains`, on an `RRule` or a `Set`, now start
+  generating occurrences shortly before the queried instant, so that work
+  depends on the window asked for rather than on its distance from DTSTART,
+  and queries far from DTSTART are much faster. For a rule in a zone other
+  than UTC, finding where to start still takes one step per zone transition
+  between DTSTART's year and the query, up to a fixed cap. Results are
+  identical, including each value's location. The search still starts at
+  DTSTART, at v1.13.0's cost, for a rule with COUNT, for a zoned rule built
+  with Go 1.18 or earlier, for a `Set` with an RDATE at or after the query in
+  another `*time.Location` (usually including a parsed `RDATE;TZID=`, unless a
+  `Parser.Resolver` returns a shared location), and for a zone whose offsets
+  can't be listed exactly; see
+  [docs/limitations.md](docs/limitations.md#search-cost-and-materialization).
+  `Iterator`, `All`, `Count`, `Before` and the context methods are unchanged.
+
 ### Fixed
 
 - **RDATE and EXDATE times in a daylight-saving gap or fold**
@@ -47,6 +66,13 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   so the text reads back to the same instant (see
   [docs/limitations.md](docs/limitations.md) for a DATE with a TZID at a
   repeated midnight).
+- **BYEASTER with a DTSTART before year 0**
+  ([#61](https://github.com/kentonium3/rrule-go/issues/61)). A rule with
+  BYEASTER whose DTSTART is in a negative year, which only code can build,
+  panicked with an integer divide by zero when iterated in some years (37 of
+  the years from -1000 to -1), and gave the wrong Easter date in most others.
+  It now uses the proleptic Gregorian Easter of each year. Years 0 to 9999 are
+  unchanged.
 
 ## [1.13.0] - 2026-12-16
 
