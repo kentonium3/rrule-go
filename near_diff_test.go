@@ -917,7 +917,12 @@ func TestNearDifferential(t *testing.T) {
 			t.Logf("case seed %d took %v: %s", s, took.Round(time.Millisecond), d.current)
 		}
 		if d.mismatches > before && d.mismatches-before <= 10 {
-			t.Logf("case seed %d: %d mismatches (rerun with RRULE_NEAR_DIFF_CASE=%d)", s, d.mismatches-before, s)
+			// The case's generation depends on the mode as well as the seed.
+			rerun := fmt.Sprintf("RRULE_NEAR_DIFF_CASE=%d", s)
+			if d.long {
+				rerun = "RRULE_NEAR_DIFF_SECONDS=1 " + rerun
+			}
+			t.Logf("case seed %d: %d mismatches (rerun with %s)", s, d.mismatches-before, rerun)
 		}
 	}
 	start := time.Now()
@@ -931,14 +936,22 @@ func TestNearDifferential(t *testing.T) {
 		for i := 0; time.Now().Before(deadline); i++ {
 			run(caseSeed(i))
 		}
-	} else {
-		for i := 0; i < int(nearDiffEnvInt(t, "RRULE_NEAR_DIFF_CASES", nearDiffCases)); i++ {
+	}
+	cases := int(nearDiffEnvInt(t, "RRULE_NEAR_DIFF_CASES", nearDiffCases))
+	if seconds == 0 {
+		for i := 0; i < cases; i++ {
 			run(caseSeed(i))
 		}
 	}
 	d.report(t, time.Since(start))
 	if d.mismatches != 0 {
 		t.Fatalf("%d mismatches", d.mismatches)
+	}
+	// The query floor and class coverage are calibrated for the default case
+	// count and for timed runs; a smaller RRULE_NEAR_DIFF_CASES run checks
+	// mismatches only.
+	if seconds == 0 && cases < nearDiffCases {
+		return
 	}
 	if seconds == 0 && d.queries < nearDiffMinQueries {
 		t.Errorf("%d queries compared, want at least %d", d.queries, nearDiffMinQueries)

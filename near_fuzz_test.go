@@ -35,8 +35,10 @@ func FuzzNearQueries(f *testing.F) {
 	// Seeds: the rule and set regressions.
 	// Codex's -120 h fixed zone, DAILY, x = 2020-01-20Z.
 	f.Add(uint8(DAILY), uint16(1), []byte{}, int16(-1), int32(-120*3600), int16(2020), uint8(1), uint8(1), uint8(0), uint8(0), uint8(0), int64(14*86400), int64(26*86400), uint8(0), false)
-	// COUNT near its end.
-	f.Add(uint8(DAILY), uint16(1), []byte{}, int16(0), int32(0), int16(2000), uint8(1), uint8(1), uint8(9), uint8(0), uint8(0), int64(9997*86400), int64(-9999), uint8(1), true)
+	// COUNT near its end: COUNT=500 DAILY, x two days before the last value.
+	// The inputs below stay inside the harness's ranges (nearDiffSpan), so each
+	// seed decodes to the case its comment names.
+	f.Add(uint8(DAILY), uint16(1), []byte{}, int16(0), int32(0), int16(2000), uint8(1), uint8(1), uint8(9), uint8(0), uint8(0), int64(497*86400), int64(-499), uint8(1), true)
 	// Around DTSTART: x one period after a Tokyo-like +9 h DTSTART.
 	f.Add(uint8(HOURLY), uint16(1), []byte{}, int16(-1), int32(9*3600), int16(2020), uint8(1), uint8(1), uint8(0), uint8(0), uint8(0), int64(3600), int64(30*86400), uint8(0), false)
 	// WEEKLY INTERVAL=2 per WKST.
@@ -48,12 +50,12 @@ func FuzzNearQueries(f *testing.F) {
 	f.Add(uint8(HOURLY), uint16(5), []byte{}, int16(5), int32(0), int16(2011), uint8(12), uint8(20), uint8(1), uint8(0), uint8(0), int64(10*86400), int64(30*86400), uint8(4), false)
 	f.Add(uint8(DAILY), uint16(1), []byte{}, int16(7), int32(0), int16(1993), uint8(8), uint8(1), uint8(12), uint8(0), uint8(0), int64(20*86400), int64(40*86400), uint8(5), true)
 	// An off-list sub-daily clock with a large INTERVAL.
-	f.Add(uint8(MINUTELY), uint16(61), nearFuzzBy(5, 1, 9, 0), int16(0), int32(0), int16(2020), uint8(1), uint8(1), uint8(8), uint8(7), uint8(0), int64(3*86400), int64(6*86400), uint8(1), false)
+	f.Add(uint8(MINUTELY), uint16(61), nearFuzzBy(5, 1, 9, 0), int16(0), int32(0), int16(2020), uint8(1), uint8(1), uint8(8), uint8(7), uint8(0), int64(12*3600), int64(36*3600), uint8(1), false)
 	// The Set tie across locations: MONTHLY in New York, an RDATE equal to the
 	// next occurrence in UTC.
 	f.Add(uint8(MONTHLY), uint16(1), nearFuzzBy(2, 1, 14, 0), int16(1), int32(0), int16(2020), uint8(1), uint8(15), uint8(9), uint8(0), uint8(0), int64(6*366*86400+150*86400), int64(0), uint8(1+2*1), false)
 	// The tie in the rule's own location stays positioned.
-	f.Add(uint8(DAILY), uint16(1), []byte{}, int16(0), int32(0), int16(2006), uint8(1), uint8(1), uint8(8), uint8(0), uint8(0), int64(20*366*86400), int64(0), uint8(1), true)
+	f.Add(uint8(DAILY), uint16(1), []byte{}, int16(0), int32(0), int16(2006), uint8(1), uint8(1), uint8(8), uint8(0), uint8(0), int64(4*366*86400), int64(0), uint8(1), true)
 
 	f.Fuzz(func(t *testing.T, freq uint8, interval uint16, by []byte, zone int16, offset int32, year int16,
 		month, day, hour, minute, second uint8, xOffset, bound int64, rdate uint8, inc bool) {
