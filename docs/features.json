@@ -502,7 +502,7 @@
           },
           "rrulego": {
             "status": "no",
-            "note": "Every query iterates from the start"
+            "note": "No cache; eligible Between, After, AfterN and Contains queries start near the queried instant, and other queries start at DTSTART"
           },
           "planned": "exploratory",
           "planNote": "opt-in in 1.x; needs design and a user example"

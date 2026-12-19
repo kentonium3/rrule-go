@@ -88,7 +88,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.14.0, checked on 2026-
 | Membership test<br>Is this time an occurrence? | — | Yes: dt in rule | Yes: Contains(dt) |  |
 | Copy a rule with changes | — | Yes: replace(\*\*kwargs) | Yes: Clone(), then edit OrigOptions and call NewRRule |  |
 | Index access<br>r\[n\], slices | — | Yes | No | Not planned |
-| Result caching | — | Yes: cache=True | No: Every query iterates from the start | Exploratory, opt-in in 1.x; needs design and a user example |
+| Result caching | — | Yes: cache=True | No: No cache; eligible Between, After, AfterN and Contains queries start near the queried instant, and other queries start at DTSTART | Exploratory, opt-in in 1.x; needs design and a user example |
 | Concurrent iteration of one value | — | Yes: Iteration keeps its state per iterator; the optional cache is guarded by a lock (from source, not run) | Yes: Race-free since v1.11.1 |  |
 | Stop an evaluation in progress<br>Cancel or time-box iteration and range queries | — | No: A caller can stop between yielded occurrences; between() and after() run to completion (from source, not run) | Yes: IteratorContext and BetweenContext take a context |  |
 
