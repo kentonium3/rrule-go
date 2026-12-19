@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"html"
 	"os"
 	"path/filepath"
@@ -59,11 +58,10 @@ func TestRoadmapRender(t *testing.T) {
 	page := renderRoadmapSource(t, doc, src)
 
 	cards := regexp.MustCompile(`(?s)<article class="card".*?</article>`).FindAllString(page, -1)
-	if len(cards) != 3 {
-		t.Fatalf("got %d milestone cards, want 3", len(cards))
+	if len(cards) != 2 {
+		t.Fatalf("got %d milestone cards, want 2", len(cards))
 	}
 	for i, want := range []struct{ key, num, status string }{
-		{"1.14.0", "8", "Next"},
 		{"1.15.0", "9", "Planned, design first"},
 		{"1.16.0", "10", "When users ask for it"},
 	} {
@@ -117,13 +115,17 @@ func TestRoadmapRender(t *testing.T) {
 	}
 
 	t.Run("status follows the source", func(t *testing.T) {
-		changed := bytes.Replace(src, []byte("| Next |"), []byte("| In progress |"), 1)
-		if bytes.Equal(changed, src) {
-			t.Fatal("fixture lacks | Next |")
+		// The first milestone row's status, whatever it is, becomes In progress.
+		row := regexp.MustCompile(`(?m)^(\| \[\d+\.\d+\.\d+\]\(.*\| )([^|]+?)( \|)$`)
+		m := row.FindSubmatchIndex(src)
+		if m == nil {
+			t.Fatal("fixture has no milestone row")
 		}
+		old := string(src[m[4]:m[5]])
+		changed := append(append(append([]byte{}, src[:m[4]]...), "In progress"...), src[m[5]:]...)
 		p := renderRoadmapSource(t, doc, changed)
-		if !strings.Contains(p, `<span class="status">In progress</span>`) || strings.Contains(p, `<span class="status">Next</span>`) {
-			t.Error("card status does not follow the source")
+		if !strings.Contains(p, `<span class="status">In progress</span>`) || strings.Contains(p, `<span class="status">`+old+`</span>`) {
+			t.Errorf("card status does not follow the source (was %q)", old)
 		}
 	})
 
@@ -298,6 +300,7 @@ func TestRoadmapMilestones(t *testing.T) {
 		t.Fatalf("current files: %v", err)
 	}
 	row16 := regexp.MustCompile(`(?m)^\| \[1\.16\.0\].*\n`)
+	firstMilestoneLink := regexp.MustCompile(`(?m)^\| (\[(\d+\.\d+\.\d+)\]\(https://github\.com/kentonium3/rrule-go/milestone/\d+\))`)
 	for _, tc := range []struct {
 		name string
 		edit func(string) string
@@ -308,7 +311,12 @@ func TestRoadmapMilestones(t *testing.T) {
 			return strings.Replace(s, "[1.16.0](https://github.com/kentonium3/rrule-go/milestone/10)", "[1.16.0](https://github.com/kentonium3/rrule-go/milestone/9)", 1)
 		}, []string{"1.16.0 (milestone 10)", "milestone 9 is 1.15.0"}},
 		{"not a milestone link", func(s string) string {
-			return strings.Replace(s, "[1.14.0](https://github.com/kentonium3/rrule-go/milestone/8)", "1.14.0", 1)
+			// The first milestone row, whichever release it is, loses its link.
+			link := firstMilestoneLink.FindStringSubmatchIndex(s)
+			if link == nil {
+				return s
+			}
+			return s[:link[2]] + s[link[4]:link[5]] + s[link[3]:]
 		}, []string{"ROADMAP.md:13:", "Milestone cell"}},
 		{"renamed column", func(s string) string {
 			return strings.Replace(s, "| Milestone | Theme | Planned content | Status |", "| Milestone | Theme | Content | Status |", 1)

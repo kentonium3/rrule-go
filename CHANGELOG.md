@@ -7,6 +7,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-19
+
 ### Added
 
 - **RDATE values of type PERIOD**
@@ -61,7 +63,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   `20261025T023000` was 01:30 UTC and is now 00:30 UTC. An EXDATE at such a
   time now removes the occurrence at the corrected instant. This applies in
   both parsing modes. Parsing of times outside a gap or fold, UTC values, and
-  DATE values is unchanged. `Set.String()` writes an RDATE or EXDATE at the
+  DATE values is unchanged; stored values to check are listed in
+  [MIGRATION.md](MIGRATION.md#v1140-rdate-and-exdate-times-in-a-daylight-saving-gap-or-fold). `Set.String()` writes an RDATE or EXDATE at the
   second of two repeated local times, which local digits cannot name, in UTC,
   so the text reads back to the same instant (see
   [docs/limitations.md](docs/limitations.md) for a DATE with a TZID at a
@@ -512,7 +515,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.13.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.14.0...main
+[1.14.0]: https://github.com/kentonium3/rrule-go/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/kentonium3/rrule-go/compare/v1.12.2...v1.13.0
 [1.12.2]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...v1.12.2
 [1.12.1]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...v1.12.1
