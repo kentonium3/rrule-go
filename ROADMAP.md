@@ -10,7 +10,6 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
-| [1.14.0](https://github.com/kentonium3/rrule-go/milestone/8) | RDATE periods and window queries | Accept RDATE values of type PERIOD ([§3.8.5.2](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.2)): the period's start becomes an occurrence, and `Set.String()` writes the value back as PERIOD ([#56](https://github.com/kentonium3/rrule-go/issues/56)). Start `Between` near its window instead of at DTSTART, for rules where that gives exactly the same result, if measurements show a worthwhile gain ([#41](https://github.com/kentonium3/rrule-go/issues/41)). | Next |
 | [1.15.0](https://github.com/kentonium3/rrule-go/milestone/9) | VTIMEZONE definitions | Turn a VTIMEZONE definition ([§3.6.5](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.5)) into a `*time.Location` that `Parser.Resolver` can return, for calendar files that carry their own time zones instead of IANA names. This is the last RFC 5545 gap after 1.14.0. | Planned, design first |
 | [1.16.0](https://github.com/kentonium3/rrule-go/milestone/10) | RSCALE and SKIP | [RFC 7529](https://www.rfc-editor.org/rfc/rfc7529.html) `RSCALE=GREGORIAN` with `SKIP=BACKWARD` or `SKIP=FORWARD`, which move an occurrence on a missing date (such as the 31st of a short month) instead of skipping it. Rules without them are unchanged. | When users ask for it |
 
@@ -52,6 +51,7 @@ No 2.0 is scheduled. Every item above fits in 1.x without breaking existing call
 
 ## Released
 
+- **v1.14.0** ([milestone 1.14.0](https://github.com/kentonium3/rrule-go/milestone/8)): RDATE values of type PERIOD are accepted ([#56](https://github.com/kentonium3/rrule-go/issues/56)); RDATE and EXDATE times in a daylight-saving gap or fold resolve as DTSTART does ([#58](https://github.com/kentonium3/rrule-go/issues/58)); `Between`, `After`, `AfterN` and `Contains` start near the queried instant instead of at DTSTART, with identical results ([#41](https://github.com/kentonium3/rrule-go/issues/41)); and BYEASTER with a DTSTART before year 0 no longer panics ([#61](https://github.com/kentonium3/rrule-go/issues/61)).
 - **v1.13.0** ([milestone 1.13.0](https://github.com/kentonium3/rrule-go/milestone/7)): `AfterN`, `Count` and `Contains` answer everyday queries in one walk; `Clone` copies a rule or set without sharing state; `IteratorContext` and `BetweenContext` stop an evaluation when a context is done; UNTIL stops iteration in every time zone; and mixed numbered and plain BYDAY values match either entry ([#48](https://github.com/kentonium3/rrule-go/issues/48), contributed in [#49](https://github.com/kentonium3/rrule-go/pull/49)).
 - **v1.12.2** ([GHSA-3v97-p5xq-873w](https://github.com/kentonium3/rrule-go/security/advisories/GHSA-3v97-p5xq-873w)): one call to `Next` no longer builds a whole period of a dense rule, which could take gigabytes of memory.
 - **v1.12.1:** only ASCII letters fold to upper case, and an RRULE line without a colon is rejected again (`Parser{Lenient: true}` keeps the earlier reading in sets).

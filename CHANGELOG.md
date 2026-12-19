@@ -7,6 +7,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-19
+
 ### Added
 
 - **RDATE values of type PERIOD**
@@ -512,7 +514,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.13.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.14.0...main
+[1.14.0]: https://github.com/kentonium3/rrule-go/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/kentonium3/rrule-go/compare/v1.12.2...v1.13.0
 [1.12.2]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...v1.12.2
 [1.12.1]: https://github.com/kentonium3/rrule-go/compare/v1.12.0...v1.12.1
