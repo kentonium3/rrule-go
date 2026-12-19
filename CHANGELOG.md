@@ -63,7 +63,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
   `20261025T023000` was 01:30 UTC and is now 00:30 UTC. An EXDATE at such a
   time now removes the occurrence at the corrected instant. This applies in
   both parsing modes. Parsing of times outside a gap or fold, UTC values, and
-  DATE values is unchanged. `Set.String()` writes an RDATE or EXDATE at the
+  DATE values is unchanged; stored values to check are listed in
+  [MIGRATION.md](MIGRATION.md#v1140-rdate-and-exdate-times-in-a-daylight-saving-gap-or-fold). `Set.String()` writes an RDATE or EXDATE at the
   second of two repeated local times, which local digits cannot name, in UTC,
   so the text reads back to the same instant (see
   [docs/limitations.md](docs/limitations.md) for a DATE with a TZID at a
