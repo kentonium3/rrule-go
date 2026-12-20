@@ -188,7 +188,7 @@ END:VTIMEZONE
 DTSTART;TZID=Europe/Berlin:20250101T090000
 RRULE:FREQ=DAILY;COUNT=2`
 
-// outlookEvent is quickstart.md's Outlook-shaped event.
+// outlookEvent is an Outlook-shaped calendar: a VTIMEZONE and one VEVENT.
 var outlookEvent = "BEGIN:VCALENDAR\n" + outlookEastern + `
 BEGIN:VEVENT
 DTSTART;TZID=Eastern Standard Time:20250307T090000

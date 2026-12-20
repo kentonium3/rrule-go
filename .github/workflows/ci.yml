@@ -28,7 +28,7 @@ jobs:
           go-version: ${{ matrix.go }}
       - run: go vet ./...
       - run: go test -timeout=10m ./...
-      # The race detector multiplies the cost of single-goroutine tests that
-      # compile VTIMEZONEs to year 9999; -short skips those, which the step
-      # above has run.
+      # The race detector multiplies the cost of slow single-goroutine tests,
+      # such as those that compile VTIMEZONEs to year 9999. -short skips or
+      # trims them; the step above has run them in full.
       - run: go test -race -short -timeout=15m ./...
