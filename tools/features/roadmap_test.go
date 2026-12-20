@@ -58,11 +58,10 @@ func TestRoadmapRender(t *testing.T) {
 	page := renderRoadmapSource(t, doc, src)
 
 	cards := regexp.MustCompile(`(?s)<article class="card".*?</article>`).FindAllString(page, -1)
-	if len(cards) != 2 {
-		t.Fatalf("got %d milestone cards, want 2", len(cards))
+	if len(cards) != 1 {
+		t.Fatalf("got %d milestone cards, want 1", len(cards))
 	}
 	for i, want := range []struct{ key, num, status string }{
-		{"1.15.0", "9", "Planned, design first"},
 		{"1.16.0", "10", "When users ask for it"},
 	} {
 		link := `<a href="https://github.com/kentonium3/rrule-go/milestone/` + want.num + `">` + want.key + `</a>`
