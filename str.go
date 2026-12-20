@@ -539,6 +539,15 @@ func readComponents(lines []string, cfg parseConfig) ([]string, parseConfig, err
 		if err != nil {
 			return nil, cfg, err
 		}
+		// A zone whose TZID no TZID parameter can hold is not registered:
+		// String() could not write a rule in it back as readable text. A
+		// TZID parameter with that name resolves as it did before VTIMEZONE
+		// support.
+		for name := range table {
+			if !writableTZID(name) {
+				delete(table, name)
+			}
+		}
 		cfg.resolver = withZones(table, cfg.resolver)
 	}
 	return props, cfg, nil

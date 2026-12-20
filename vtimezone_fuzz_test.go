@@ -264,6 +264,9 @@ func FuzzComponents(f *testing.F) {
 	f.Add([]byte{1, 1, 6, 0, 3, 2}, "TZID:X\nDTSTART:20250101T000000")
 	f.Add([]byte{3, 5, 9, 0, 6, 0}, "END")
 	f.Add([]byte{5, 0, 0}, "")
+	// Arbitrary text whose RRULE replaces the fixture's with one that has
+	// no end.
+	f.Add([]byte{1, 0, 0, 3}, "RRULE:FREQ=SECONDLY")
 	f.Fuzz(func(t *testing.T, ops []byte, junk string) {
 		if len(ops) > 64 || len(junk) > 512 {
 			return

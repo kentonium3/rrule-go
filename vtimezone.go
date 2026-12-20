@@ -72,6 +72,10 @@ const (
 // VTIMEZONE over any limit is an error. Each call returns a new location,
 // and ParseVTimezone is safe for concurrent use. Supply the location to
 // rule text through Parser.Resolver.
+//
+// A TZID that holds a double quote or a control character other than a tab,
+// such as a line break written as \n, is an error, as no TZID parameter can
+// refer to it.
 func ParseVTimezone(text string) (*time.Location, error) {
 	lines := logicalLines(text)
 	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
@@ -147,9 +151,25 @@ func ParseVTimezone(text string) (*time.Location, error) {
 		return nil, err
 	}
 	for _, loc := range locs {
+		if name := loc.String(); !writableTZID(name) {
+			return nil, fmt.Errorf("ParseVTimezone: TZID %q at line %d contains a double quote or a control character, which a TZID parameter cannot hold", name, zones[0].line)
+		}
 		return loc, nil
 	}
 	return nil, fmt.Errorf("ParseVTimezone: no location") // not reached
+}
+
+// writableTZID reports whether a TZID parameter can hold name, quoted if
+// need be: RFC 5545 section 3.1 allows neither a double quote nor a control
+// character other than HTAB in a parameter value. String() could not write a
+// rule in a location with any other name back as readable text.
+func writableTZID(name string) bool {
+	for i := 0; i < len(name); i++ {
+		if c := name[i]; c < ' ' && c != '\t' || c == 0x7f || c == '"' {
+			return false
+		}
+	}
+	return true
 }
 
 // compileZones compiles each VTIMEZONE block of one parse, in source order,
