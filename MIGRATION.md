@@ -1,9 +1,39 @@
 # Migration guide
 
 This guide covers releases that need action from consumers, newest first:
-[v1.14.0 gap and fold times](#v1140-rdate-and-exdate-times-in-a-daylight-saving-gap-or-fold), [v1.12.0 calendar text](#v1120-calendar-text), the
+[v1.15.0 calendar components](#v1150-calendar-components-and-vtimezone), [v1.14.0 gap and fold times](#v1140-rdate-and-exdate-times-in-a-daylight-saving-gap-or-fold), [v1.12.0 calendar text](#v1120-calendar-text), the
 [v1.11.0 parsing changes](#v1110-parsing-rejects-non-conforming-rules) and the
 [v1.9.0 module path change](#v190-the-module-path-changes).
+
+## v1.15.0: calendar components and VTIMEZONE
+
+Text that holds BEGIN and END lines is now read by component, in both parsing
+modes. The rule or set comes from one candidate component: bare properties, a
+VEVENT, VTODO or VJOURNAL (optionally inside a VCALENDAR), or a VCALENDAR's own
+properties. A VTIMEZONE in the text defines its TZID, ahead of
+`time.LoadLocation` and `Parser.Resolver`. Text with no BEGIN or END line is
+read exactly as before.
+
+Check stored text if it:
+
+- **has BEGIN and END lines that do not balance**, or an END that names another
+  component. That is now an error starting `components:`, with
+  `Parser{Lenient: true}` too. v1.14.0 ignored BEGIN and END lines. Remove the
+  stray lines.
+- **holds more than one event**, such as two VEVENTs, or bare DTSTART and RRULE
+  lines beside a VEVENT. That is now an error. v1.14.0 read every rule line in
+  the text as one set. Split the text into one text per event.
+- **carries a VTIMEZONE that is malformed, over a limit or outside the
+  supported zone profile**, or two VTIMEZONEs with one TZID. That is an error
+  even when nothing uses the zone. Drop the VTIMEZONE if `time.LoadLocation` or
+  your `Parser.Resolver` can supply its TZID.
+- **defines a TZID that is also an IANA name**, such as `TZID:America/New_York`.
+  The definition in the text now wins. Its occurrences can differ from the IANA
+  zone's where the two disagree.
+
+`Parser.RRule`, `StrToRRule` and the other rule entry points still accept only
+DTSTART and RRULE lines, now inside the candidate component. Read a whole event
+with `StrToRRuleSet` or `Parser.RRuleSet`.
 
 ## v1.14.0: RDATE and EXDATE times in a daylight-saving gap or fold
 

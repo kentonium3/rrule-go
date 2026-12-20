@@ -37,7 +37,9 @@ type Parser struct {
 	Lenient bool
 
 	// Resolver, if set, maps TZID values that time.LoadLocation cannot load.
-	// Values that load are never passed to it. Output writes the TZID as read,
+	// Values that load are never passed to it, and neither are values that a
+	// VTIMEZONE component in the parsed text defines: the text's definition
+	// comes first. Output writes the TZID as read,
 	// so text printed from a resolved set parses back with the same resolver.
 	// Comparing two Parsers whose Resolvers hold a non-comparable type (such as
 	// a TZIDResolverFunc) panics, as for any interface comparison.
