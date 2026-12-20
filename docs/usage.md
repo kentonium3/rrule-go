@@ -76,9 +76,10 @@ fmt.Println(set.String())
 ### Zone names Go cannot load
 
 Clients may name a zone that `time.LoadLocation` does not know, such as the
-Windows name `Eastern Standard Time` or a name defined by the calendar's own
-VTIMEZONE. Without help, parsing fails with `unknown time zone`. Give the `Parser`
-a `Resolver` that maps such names to a location:
+Windows name `Eastern Standard Time`. When the text carries the VTIMEZONE that
+defines the name, it is used (see [Calendar text and VTIMEZONE](#calendar-text-and-vtimezone)).
+Otherwise parsing fails with `unknown time zone`. Give the `Parser` a `Resolver`
+that maps such names to a location:
 
 ```go
 windows := map[string]string{"Eastern Standard Time": "America/New_York"}
@@ -154,6 +155,159 @@ fmt.Println(set.String())
 
 A period whose end is not after its start, or whose duration is zero, negative or
 malformed, is an error in both modes. EXDATE values cannot be periods.
+
+## Calendar text and VTIMEZONE
+
+Since v1.15.0 the parse functions and `Parser` read text by component, in both
+modes, and use the VTIMEZONE definitions it carries
+([#64](https://github.com/kentonium3/rrule-go/issues/64)).
+
+### Which lines count
+
+The rule or set comes from one component:
+
+- bare property lines, outside any component;
+- a VEVENT, VTODO or VJOURNAL, optionally inside a VCALENDAR;
+- or a VCALENDAR whose own properties hold the rule lines.
+
+Lines between `BEGIN:<name>` and its `END:<name>` belong to that component. Lines
+of nested components, such as a VALARM, an `X-` component or a VTIMEZONE, are
+never read as the rule's DTSTART, RRULE, EXRULE, RDATE or EXDATE. Other
+properties of the event, such as UID or SUMMARY, are ignored by set parsing.
+Text with no BEGIN or END line is read exactly as before.
+
+The rule entry points (`StrToROption`, `StrToROptionInLocation`, `StrToRRule`,
+`Parser.ROption` and `Parser.RRule`) keep their grammar inside the component:
+one RRULE line, or a DTSTART line and an RRULE line. A VEVENT holding only those
+lines parses; one that also has UID or SUMMARY is rejected, as the same lines
+without the wrapper are. Pass a whole event to a set entry point
+(`StrToRRuleSet`, `Parser.RRuleSet` and the slice variants).
+
+### Zones the text defines
+
+A VTIMEZONE in the text defines its TZID for every DTSTART, RDATE, EXDATE and
+PERIOD value that names it, wherever it appears in the text, before or after the
+lines that use it. In this example, the VTIMEZONE's own
+DTSTART and RRULE play no part in the set; v1.14.0 read them as the set's:
+
+```go
+set, err := rrule.StrToRRuleSet(`BEGIN:VTIMEZONE
+TZID:Foo
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+END:VTIMEZONE
+DTSTART;TZID=Europe/Berlin:20250101T090000
+RRULE:FREQ=DAILY;COUNT=2`)
+fmt.Println(set.All())
+// [2025-01-01 09:00:00 +0100 CET 2025-01-02 09:00:00 +0100 CET]
+```
+
+A definition takes precedence over a zone of the same name that
+`time.LoadLocation` could load: a VTIMEZONE named `America/New_York` is used as
+written (RFC 5545 section 3.2.19). Names the text does not define resolve as
+before: `time.LoadLocation`, then `Parser.Resolver`.
+
+Microsoft Outlook and Exchange export events with Windows zone names such as
+`Eastern Standard Time`, which Go cannot load, together with the VTIMEZONE that
+defines them. Every observance's DTSTART is written as `16010101T020000`, off
+its rule's dates; the onsets are the rule's occurrences. Such an event parses
+with no `Resolver`:
+
+```go
+set, err := rrule.StrToRRuleSet(`BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:Eastern Standard Time
+BEGIN:STANDARD
+DTSTART:16010101T020000
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:16010101T020000
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0400
+RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:1@example.com
+SUMMARY:Stand-up
+DTSTART;TZID=Eastern Standard Time:20250307T090000
+RRULE:FREQ=DAILY;COUNT=3
+END:VEVENT
+END:VCALENDAR`)
+fmt.Println(set.All())
+// [2025-03-07 09:00:00 -0500 -0500 2025-03-08 09:00:00 -0500 -0500 2025-03-09 09:00:00 -0400 -0400]
+```
+
+Each offset is named by the observance's first TZNAME, or numerically, as here,
+when it has none.
+
+### A zone stored apart from the rule text
+
+`ParseVTimezone` reads one VTIMEZONE, optionally inside a VCALENDAR, and returns a
+`*time.Location` named by its TZID. Supply it to rule text through
+`Parser.Resolver`:
+
+```go
+loc, err := rrule.ParseVTimezone(storedVTimezone) // TZID:Eastern Standard Time
+if err != nil {
+	return err
+}
+p := rrule.Parser{Resolver: rrule.TZIDResolverFunc(func(name string) (*time.Location, error) {
+	if name == loc.String() {
+		return loc, nil
+	}
+	return nil, fmt.Errorf("unknown zone %q", name)
+})}
+set, err := p.RRuleSet("DTSTART;TZID=Eastern Standard Time:20250308T090000\nRRULE:FREQ=DAILY;COUNT=3")
+// 2025-03-08 09:00 -05:00, 2025-03-09 09:00 -04:00, 2025-03-10 09:00 -04:00
+```
+
+`ExampleParseVTimezone` in the package documentation runs this example. Compile a
+stored zone once and reuse the location: each call compiles the definition again
+and returns a new location. `ParseVTimezone` is safe for concurrent use.
+
+### Writing back
+
+`String()` writes `TZID=<name>`, quoted when the name contains `;`, `:` or `,`,
+never the VTIMEZONE. Keep the VTIMEZONE with the text, and supply it again when
+you read the output back:
+
+- **A name Go cannot load**, such as `Eastern Standard Time`: prepend the
+  VTIMEZONE, or return the `ParseVTimezone` location from `Parser.Resolver`.
+- **A definition that shadows an IANA name**, such as `TZID:America/New_York`:
+  prepend the VTIMEZONE. Without it the name loads the IANA zone, and the
+  `Resolver` is never asked.
+
+A zone named `UTC` whose offset changes has a limit when used in code: a
+DTSTART at a zero offset is written with `Z`; see
+[limitations](limitations.md#calendar-components-and-vtimezone).
+
+### Errors
+
+These are errors in both default and Lenient mode, since v1.14.0 read such text
+as a mix of components:
+
+- a BEGIN with no END, an END with no BEGIN, or an END that does not match its
+  BEGIN: `components: unbalanced: BEGIN:VEVENT at line 1 has no END`;
+- more than one candidate component, such as two VEVENTs:
+  `components: more than one candidate component: BEGIN:VEVENT at line 1 and BEGIN:VEVENT at line 4`;
+- a VTIMEZONE inside an event, or two VTIMEZONEs with the same TZID;
+- a VTIMEZONE that is invalid, over a limit or outside the supported zone
+  profile, even when no value uses it. The error starts with
+  `VTIMEZONE <tzid>:` (or `VTIMEZONE (line N):` when the error comes before
+  its TZID is read) and names the property, the onsets or the limit at fault:
+  `VTIMEZONE Bad: STANDARD at line 3: RRULE at line 7: FREQ=MONTHLY is not allowed; an observance rule must be FREQ=YEARLY`.
+
+`ParseVTimezone` returns the same VTIMEZONE errors. The zone profile and the
+limits are in [limitations](limitations.md#calendar-components-and-vtimezone).
 
 ## Handle errors
 

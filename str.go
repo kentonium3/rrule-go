@@ -190,7 +190,13 @@ func strToROption(rfcString string, loc *time.Location, shared *parsedTime, cfg 
 		// One line, the usual case: no fold, no split and no allocation.
 		lines = []string{strings.TrimSpace(rfcString)}
 	} else {
-		lines = trimmedLines(rfcString)
+		// A separate variable keeps lines from escaping, so the one-line
+		// branch above stays free of allocation.
+		multi, c, err := readComponents(trimmedLines(rfcString), cfg)
+		if err != nil {
+			return nil, err
+		}
+		lines, cfg = multi, c
 	}
 	var rruleStr, dtstartStr string
 	switch len(lines) {
@@ -420,6 +426,10 @@ func strSliceToRRuleSet(lines []string, defaultLoc *time.Location, cfg parseConf
 	if len(lines) == 0 {
 		return &Set{}, nil
 	}
+	lines, cfg, err := readComponents(lines, cfg)
+	if err != nil {
+		return nil, err
+	}
 
 	set := Set{}
 	var sharedStart *parsedTime
@@ -513,13 +523,42 @@ func strSliceToRRuleSet(lines []string, defaultLoc *time.Location, cfg parseConf
 	return &set, nil
 }
 
+// readComponents reads content lines by component (splitComponents) and
+// compiles every VTIMEZONE they hold, once, before any property is read, so
+// a VTIMEZONE may follow the lines that use it and one that fails to compile
+// fails the parse even when nothing uses it. It returns the candidate
+// component's property lines and cfg with the compiled zones ahead of its
+// resolver. Text with no BEGIN or END line is returned unchanged, with cfg.
+func readComponents(lines []string, cfg parseConfig) ([]string, parseConfig, error) {
+	props, zones, _, err := splitComponents(lines)
+	if err != nil {
+		return nil, cfg, err
+	}
+	if len(zones) > 0 {
+		table, err := compileZones(zones)
+		if err != nil {
+			return nil, cfg, err
+		}
+		cfg.resolver = withZones(table, cfg.resolver)
+	}
+	return props, cfg, nil
+}
+
 // https://tools.ietf.org/html/rfc5545#section-3.3.5
 // DTSTART:19970714T133000                       ; Local time
 // DTSTART:19970714T173000Z                      ; UTC time
 // DTSTART;TZID=America/New_York:19970714T133000 ; Local time and time zone reference
+//
+// A location name containing ';', ':' or ',' is quoted (tzidParam). A
+// location named UTC is written with Z only while its offset is zero; with
+// another offset (a VTIMEZONE may define the name UTC) it is written with
+// its TZID and local time, which names the same instant.
 func timeToRFCDatetimeStr(time time.Time) string {
 	if time.Location().String() != "UTC" {
-		return fmt.Sprintf(";TZID=%s:%s", time.Location().String(), time.Format(LocalDateTimeFormat))
+		return fmt.Sprintf(";TZID=%s:%s", tzidParam(time.Location().String()), time.Format(LocalDateTimeFormat))
+	}
+	if _, offset := time.Zone(); offset != 0 {
+		return fmt.Sprintf(";TZID=UTC:%s", time.Format(LocalDateTimeFormat))
 	}
 	return fmt.Sprintf(":%s", time.Format(DateTimeFormat))
 }

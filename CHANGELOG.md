@@ -7,6 +7,76 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+### Upgrade Notes
+
+- **Text with mismatched components is an error, in Lenient mode too**
+  ([#64](https://github.com/kentonium3/rrule-go/issues/64)). Set text whose
+  BEGIN and END lines do not balance (a BEGIN with no END, an END with no BEGIN,
+  or an END naming another component), that holds more than one event (two
+  VEVENTs, say, or bare DTSTART and RRULE lines beside a VEVENT), that has a
+  VTIMEZONE inside an event, or that defines one TZID in two VTIMEZONEs, now
+  fails with an error starting `components:` or `VTIMEZONE <tzid>:`, with
+  `Parser{Lenient: true}` as well. v1.14.0 ignored BEGIN and END lines and read
+  every DTSTART, RRULE, RDATE and EXDATE line in the text, so such stored text
+  parsed, usually as a mix of the components. A VTIMEZONE that is malformed,
+  over a limit or outside the supported zone profile is an error too, even when
+  nothing uses it. To read such text, remove the stray BEGIN or END lines, or
+  split it into one text per event, and drop a broken VTIMEZONE whose TZID
+  `time.LoadLocation` or your `Parser.Resolver` can supply. Text with no BEGIN
+  or END line is read exactly as before.
+
+### Added
+
+- **VTIMEZONE definitions in calendar text**
+  ([#64](https://github.com/kentonium3/rrule-go/issues/64)). A VTIMEZONE in
+  the parsed text defines its TZID for the DTSTART, RDATE, EXDATE and PERIOD
+  values that name it, in both modes and wherever it appears in the text. Event
+  text exported with its zones, such as Microsoft Outlook's with Windows zone
+  names like `Eastern Standard Time`, now gives occurrences in the zone the
+  calendar defines, with no `Parser.Resolver`. A definition takes precedence
+  over an IANA zone of the same name (RFC 5545 section 3.2.19); other names
+  resolve as before. Zones within the supported profile are accepted: yearly
+  observance rules, offsets within 24 hours of UTC, changes of at most 24 hours
+  and more than 72 hours apart. Compiling a VTIMEZONE is bounded in time and
+  memory, and `String()` writes the TZID name, never the VTIMEZONE; keep the
+  VTIMEZONE with the text to read it back. See
+  [usage](docs/usage.md#calendar-text-and-vtimezone) and
+  [limitations](docs/limitations.md#calendar-components-and-vtimezone).
+- **`ParseVTimezone(text string) (*time.Location, error)`** reads one
+  VTIMEZONE, optionally inside a VCALENDAR, and returns a location named by its
+  TZID, for zones stored apart from the rule text. Supply it through
+  `Parser.Resolver`.
+
+### Changed
+
+- **Text is read by component**
+  ([#64](https://github.com/kentonium3/rrule-go/issues/64)). Every entry point
+  that reads multi-line text takes the rule or set from one component: bare
+  lines, a VEVENT, VTODO or VJOURNAL (optionally inside a VCALENDAR), or a
+  VCALENDAR's own properties. Lines of nested components, such as a VTIMEZONE's
+  DTSTART and RRULE or a VALARM's, are no longer read as the set's: v1.14.0 took
+  a VTIMEZONE's observance DTSTART and RRULE as the event's. One VEVENT or
+  VCALENDAR wrapper without a VTIMEZONE, and a VALARM without recurrence lines,
+  give the same result as before. The rule entry points (`StrToRRule`,
+  `Parser.RRule` and the `ROption` functions), which rejected any BEGIN line,
+  now accept a wrapper holding just DTSTART and RRULE.
+
+### Fixed
+
+- **Zone names with `;`, `:` or `,` are quoted in locations used in code.** A
+  DTSTART, RDATE or EXDATE in a `*time.Location` built in code whose name
+  contains `;`, `:` or `,`, such as one from `ParseVTimezone`, was written as
+  `TZID=Pac;Test`, which cannot be read back. `String()` now writes
+  `TZID="Pac;Test"`, as it already did for parsed values (RFC 5545 section
+  3.2).
+- **A DTSTART in a location named `UTC` with a non-zero offset.** A DTSTART
+  built in code in such a location, such as `time.FixedZone("UTC", 3600)` or a
+  VTIMEZONE named `UTC`, was written as its local time with `Z`, a different
+  instant. It is now written as `DTSTART;TZID=UTC:<local time>`. `time.UTC` and
+  a zero-offset location named `UTC` keep `Z`. A compiled zone named `UTC` whose
+  offset changes still writes a DTSTART at a zero offset with `Z`; see
+  [limitations](docs/limitations.md#calendar-components-and-vtimezone).
+
 ## [1.14.0] - 2026-12-19
 
 ### Added

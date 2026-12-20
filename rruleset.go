@@ -89,8 +89,8 @@ func (set *Set) dateValueString(t time.Time, p *parsedTime, exdate bool) string 
 // of an RDATE or EXDATE written as a date-time. A local time in a zone a
 // TZIDResolver supplied, named on the value or inherited by a floating value
 // from a resolved DTSTART, is written as read with that TZID. Everything else
-// is written as timeToRFCDatetimeStr writes it: in UTC with Z, or as local
-// time with the location's name. Metadata is used only while valid(t).
+// is written in UTC with Z, or as local time with the location's name,
+// quoted when it contains ';', ':' or ','. Metadata is used only while valid(t).
 func (set *Set) dateTimeValue(t time.Time, p *parsedTime) (params, value string) {
 	// A value whose local digits cannot name it (the second of two repeated
 	// times) is written in UTC below.
@@ -105,7 +105,7 @@ func (set *Set) dateTimeValue(t time.Time, p *parsedTime) (params, value string)
 		}
 	}
 	if t.Location().String() != "UTC" && localReadsBack(t) {
-		return ";TZID=" + t.Location().String(), t.Format(LocalDateTimeFormat)
+		return ";TZID=" + tzidParam(t.Location().String()), t.Format(LocalDateTimeFormat)
 	}
 	return "", t.UTC().Format(DateTimeFormat)
 }

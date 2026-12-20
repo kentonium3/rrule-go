@@ -2,15 +2,10 @@
   "compared": {
     "rfc": "RFC 5545",
     "dateutil": "python-dateutil 4.0.0",
-    "rrulego": "rrule-go v1.14.0",
+    "rrulego": "rrule-go v1.15.0 (release candidate)",
     "checked": "2026-12-19"
   },
   "milestones": [
-    {
-      "key": "1.15.0",
-      "number": 9,
-      "title": "VTIMEZONE definitions"
-    },
     {
       "key": "1.16.0",
       "number": 10,
@@ -252,7 +247,7 @@
           },
           "rrulego": {
             "status": "yes",
-            "note": "Parser.Resolver maps the name to a location"
+            "note": "Parser.Resolver maps the name to a location; since v1.15.0 a VTIMEZONE in the text defines it"
           }
         },
         {
@@ -264,9 +259,23 @@
             "note": "tz.tzical parses it; pass its zones to rrulestr with tzids"
           },
           "rrulego": {
-            "status": "no"
+            "status": "yes",
+            "note": "Since v1.15.0: read from the parsed text, or by ParseVTimezone; zones with yearly observance rules, offsets within 24 hours of UTC and changes more than 72 hours apart"
+          }
+        },
+        {
+          "feature": "Rule lines inside calendar components",
+          "detail": "A VEVENT or VCALENDAR wrapper; VALARM and VTIMEZONE lines are not the event's",
+          "kind": "rfc",
+          "rfc": "Required in a full iCalendar object",
+          "dateutil": {
+            "status": "no",
+            "note": "rrulestr rejects BEGIN lines: unsupported property: BEGIN"
           },
-          "planned": "1.15.0"
+          "rrulego": {
+            "status": "yes",
+            "note": "Since v1.15.0: one event per text; mismatched components are an error in both modes"
+          }
         }
       ]
     },

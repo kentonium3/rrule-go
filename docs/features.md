@@ -4,11 +4,10 @@
 
 How rrule-go compares with RFC 5545 and python-dateutil 4.0.0, feature by feature. rrule-go began as a partial port of the rrule module from python-dateutil, the popular Python library, so dateutil shows what many users expect; RFC 5545 remains the authority on behavior. Each rrule-go gap names its milestone, or says it is exploratory or not planned; the [roadmap](https://github.com/kentonium3/rrule-go/blob/main/ROADMAP.md) describes the milestones. An [interactive version](https://kentonium3.github.io/rrule-go/) adds filters and coverage counts.
 
-Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.14.0, checked on 2026-12-19. Changes after rrule-go v1.14.0 are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
+Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.15.0 (release candidate), checked on 2026-12-19. Changes after rrule-go v1.15.0 (release candidate) are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
 
 ## Gaps in rrule-go by milestone
 
-- **[1.15.0: VTIMEZONE definitions](https://github.com/kentonium3/rrule-go/milestone/9):** VTIMEZONE definitions.
 - **[1.16.0: RSCALE and SKIP, on request](https://github.com/kentonium3/rrule-go/milestone/10):** RSCALE and SKIP (Gregorian only, when users ask for it).
 - **Exploratory: listed on the roadmap for feedback, not scheduled:** Several RRULEs in one set (opt-in in 1.x; needs design and a user example); EXRULE (opt-in in 1.x; needs design and a user example); Result caching (opt-in in 1.x; needs design and a user example); Calendar arithmetic; Gap and fold helpers; Standalone Easter dates; Free-form date parsing.
 - **Not planned: no milestone covers these:** Leap second BYSECOND=60 (a concrete need can reopen it); Index access.
@@ -23,6 +22,7 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.14.0, checked on 2026-
 - Times in a daylight-saving gap. python-dateutil: Daily and longer rules give the instant the erratum requires, written as a wall time that does not exist (02\:30-05\:00). An HOURLY rule across the gap returns 07\:00 UTC twice.
 - Quoted TZID parameter. python-dateutil: The zone is dropped; times come back without a zone.
 - TZID Go or Python cannot load. python-dateutil: tzids mapping argument; names containing spaces, such as Windows names, fail to parse.
+- Rule lines inside calendar components. python-dateutil: rrulestr rejects BEGIN lines\: unsupported property\: BEGIN.
 - RDATE and EXDATE as DATE. python-dateutil: RDATE with VALUE=DATE is rejected; EXDATE with VALUE=DATE is read as midnight.
 - RDATE as PERIOD.
 - Ignore unknown parameters. python-dateutil: Error\: unsupported parm.
@@ -55,8 +55,9 @@ Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.14.0, checked on 2026-
 | Ignore BYHOUR, BYMINUTE, BYSECOND with a DATE DTSTART | Required | No: Honoured\: gives 09\:00 | Yes: Ignored\: gives midnight |  |
 | Times in a daylight-saving gap<br>Erratum 4271\: use the offset before the gap | Required | Partial: Daily and longer rules give the instant the erratum requires, written as a wall time that does not exist (02\:30-05\:00). An HOURLY rule across the gap returns 07\:00 UTC twice | Yes: Since v1.10.0; sub-daily rules step in elapsed time |  |
 | Quoted TZID parameter<br>TZID="America/New\_York" | Allowed | Partial: The zone is dropped; times come back without a zone | Yes |  |
-| TZID Go or Python cannot load<br>Windows names such as Eastern Standard Time | Refers to a VTIMEZONE | Partial: tzids mapping argument; names containing spaces, such as Windows names, fail to parse | Yes: Parser.Resolver maps the name to a location |  |
-| VTIMEZONE definitions | Required in a full iCalendar object | Yes: tz.tzical parses it; pass its zones to rrulestr with tzids | No | [1.15.0](https://github.com/kentonium3/rrule-go/milestone/9) |
+| TZID Go or Python cannot load<br>Windows names such as Eastern Standard Time | Refers to a VTIMEZONE | Partial: tzids mapping argument; names containing spaces, such as Windows names, fail to parse | Yes: Parser.Resolver maps the name to a location; since v1.15.0 a VTIMEZONE in the text defines it |  |
+| VTIMEZONE definitions | Required in a full iCalendar object | Yes: tz.tzical parses it; pass its zones to rrulestr with tzids | Yes: Since v1.15.0\: read from the parsed text, or by ParseVTimezone; zones with yearly observance rules, offsets within 24 hours of UTC and changes more than 72 hours apart |  |
+| Rule lines inside calendar components<br>A VEVENT or VCALENDAR wrapper; VALARM and VTIMEZONE lines are not the event's | Required in a full iCalendar object | No: rrulestr rejects BEGIN lines\: unsupported property\: BEGIN | Yes: Since v1.15.0\: one event per text; mismatched components are an error in both modes |  |
 
 ## Rule sets\: RDATE, EXDATE, several rules (§3.8.5)
 

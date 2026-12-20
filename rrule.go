@@ -581,6 +581,44 @@ type iterInfo struct {
 	eastermask  []int
 }
 
+// zeroedMask returns m resliced to n days and cleared when its capacity covers
+// n, and a new mask otherwise.
+func zeroedMask(m []int, n int) []int {
+	if cap(m) < n {
+		return make([]int, n)
+	}
+	m = m[:n]
+	for i := range m {
+		m[i] = 0
+	}
+	return m
+}
+
+// rebuild builds the year and month tables for a period.
+//
+// Allocation audit. What rebuild allocates per
+// year or month:
+//
+//   - wnomask (BYWEEKNO, yearlen+7 ints, per year): fixed. Reused through
+//     zeroedMask once its capacity covers the year, then cleared and filled
+//     again in full.
+//   - nwdaymask (ordinal BYDAY, yearlen ints, per year, or per month for
+//     MONTHLY): fixed, the same way. The whole mask is cleared, not only the
+//     months in ranges.
+//   - ranges (ordinal BYDAY, a slice of BYMONTH-many slice headers, per
+//     rebuild): left alone. Its size is bounded by the BYMONTH list, not by
+//     the year, and it is a few dozen bytes.
+//   - eastermask (BYEASTER, yearlen+7 ints, per year): left alone. Its size is
+//     bounded by the year, BYEASTER is a library extension the VTIMEZONE
+//     compiler rejects, and no work package needs it smaller.
+//   - firstyday and the year-1 weekday use time.Date, which does not allocate;
+//     the other masks are shared package tables (M365MASK and so on).
+//
+// The masks belong to this iterator's own iterInfo, which initIteratorAt
+// creates anew for each iterator; no RRule, clone or other iterator holds
+// them. Within advance, the filter loop reads nwdaymask through a local
+// alias, but rebuild runs only after that loop, and the alias is read again
+// only after it is taken afresh in the next period.
 func (info *iterInfo) rebuild(year int, month time.Month) {
 	// Every mask is 7 days longer to handle cross-year weekly periods.
 	if !info.built || year != info.lastyear {
@@ -605,7 +643,7 @@ func (info *iterInfo) rebuild(year int, month time.Month) {
 		if len(info.rrule.byweekno) == 0 {
 			info.wnomask = nil
 		} else {
-			info.wnomask = make([]int, info.yearlen+7)
+			info.wnomask = zeroedMask(info.wnomask, info.yearlen+7)
 			firstwkst := pymod(7-info.yearweekday+info.rrule.wkst, 7)
 			no1wkst := firstwkst
 			var wyearlen int
@@ -709,7 +747,7 @@ func (info *iterInfo) rebuild(year int, month time.Month) {
 		if len(ranges) != 0 {
 			// Weekly frequency won't get here, so we may not
 			// care about cross-year weekly periods.
-			info.nwdaymask = make([]int, info.yearlen)
+			info.nwdaymask = zeroedMask(info.nwdaymask, info.yearlen)
 			for _, x := range ranges {
 				first, last := x[0], x[1]
 				last--
@@ -1326,7 +1364,7 @@ const untilMargin = 2 * 86400
 // pastUntil reports that no candidate of this or a later period can be at or
 // before UNTIL, so iteration can end. frontier() lower-bounds every such
 // candidate when the location's offset is constant (any time.FixedZone), or
-// stays within 24 hours of UTC and changes at most once in 72 hours (research
+// stays within 24 hours of UTC and changes at most once in 72 hours (IANA
 // tzdata stays far inside both).
 func (iterator *rIterator) pastUntil() bool {
 	if civilKey(iterator.periodStart()) <= iterator.ii.rrule.untilKey {
@@ -1657,6 +1695,9 @@ const pollUnits = 4096
 // stopSignal carries cancellation for IteratorContext. A Set shares one with
 // its rule's iterator, so a stop seen anywhere ends both; natural exhaustion
 // stays local to each iterator.
+//
+// A signal built by cappedIterator has no context (ctx and done are nil) and
+// a work cap instead: see workCap.
 type stopSignal struct {
 	ctx     context.Context
 	done    <-chan struct{}
@@ -1664,12 +1705,64 @@ type stopSignal struct {
 	budget  int // pollUnits; tests lower it to poll at every charge
 	stopped bool
 	err     error
+	// cap, if not nil, is charged the units of each spent budget (in spent)
+	// and the remainder (in flush). It is nil for IteratorContext and Set.
+	cap *workCap
 	// hook and unitHook are for tests only: hook sees each real poll, with its
 	// site and whether it was a forced delivery check; unitHook sees each
 	// budget check, with the units since the last one and the last charge
 	// (with a budget of 1, every charge).
 	hook     func(site string, forced bool)
 	unitHook func(units, n int)
+}
+
+// workCap bounds the iterator work a group of capped iterators may spend, for
+// the VTIMEZONE compiler: one workCap per VTIMEZONE, whose parent is one
+// workCap per parse. It is private; the public iterators never set one.
+//
+// The contract the compiler relies on:
+//
+//   - Build:  next, sig := r.cappedIterator(c) iterates r charging c (and its
+//     parents). It needs no context and is not safe for concurrent use; the
+//     caps of one parse belong to one goroutine.
+//   - Stop:   once the units charged at some level pass its limit, next
+//     returns false, within the Next call that spent them, and
+//     sig.errValue() returns errWorkCap. A natural end leaves it nil.
+//   - Flush:  units are handed to the cap once per spent budget (pollUnits),
+//     so call sig.flush() when an iterator is done with, at its natural end
+//     or not; it charges the remainder and reports whether the signal is
+//     stopped by the cap. Without it, each short iterator would spend up to
+//     pollUnits-1 units uncharged.
+//
+// A stop is detected once per budget, so a level may pass its limit by less
+// than pollUnits plus the largest single charge. For a yearly rule with BY
+// lists of at most 64 values, as the VTIMEZONE compiler requires, that is a
+// year rebuild (366 units); other rules can charge more at once, up to 1,024
+// units when scanning their evaluation lists.
+//
+// used and limit are int: on 64-bit platforms they cannot overflow in
+// practice, and the compiler's caps are millions of units, far below 2^31, so
+// a 32-bit int (GOARCH=386) suffices too.
+type workCap struct {
+	used   int
+	limit  int // <= 0: no limit at this level
+	parent *workCap
+}
+
+// errWorkCap is the stop reason of a capped iterator that passed its work cap.
+var errWorkCap = errors.New("rrule: work limit reached")
+
+// add charges n units to c and its parents. It reports whether any level has
+// passed its limit. Every level is charged, so the totals stay exact.
+func (c *workCap) add(n int) bool {
+	over := false
+	for ; c != nil; c = c.parent {
+		c.used += n
+		if c.limit > 0 && c.used > c.limit {
+			over = true
+		}
+	}
+	return over
 }
 
 // signalCreated is a test hook: it sees each stop signal as it is created,
@@ -1684,7 +1777,9 @@ func newStopSignal(ctx context.Context) *stopSignal {
 	return sig
 }
 
-// poll checks the context once and latches a stop.
+// poll checks the context once and latches a stop. A capped signal has no
+// context: a receive from its nil done channel never proceeds, so the select
+// takes the default case and reports only an earlier stop.
 func (s *stopSignal) poll(site string, forced bool) bool {
 	if s.hook != nil {
 		s.hook(site, forced)
@@ -1716,8 +1811,36 @@ func (s *stopSignal) deliver() bool {
 func (s *stopSignal) latch() {
 	if !s.stopped {
 		s.stopped = true
-		s.err = s.ctx.Err()
+		// A capped signal has no context; done is nil then, so latch is not
+		// reached through poll or deliver.
+		if s.ctx != nil {
+			s.err = s.ctx.Err()
+		}
 	}
+}
+
+// capStop latches a stop by the work cap.
+func (s *stopSignal) capStop() {
+	if !s.stopped {
+		s.stopped = true
+		s.err = errWorkCap
+	}
+}
+
+// flush charges the units not yet handed to the cap, and reports whether the
+// signal is stopped by the cap. It is for capped signals; see workCap. A stop
+// latched by flush does not clear the iterator's buffers, as a stop inside
+// Next does: later calls of next return false, but a caller that keeps next
+// keeps those buffers alive. Call it only when done with the iterator.
+func (s *stopSignal) flush() bool {
+	if s.cap != nil && !s.stopped {
+		n := s.units
+		s.units = 0
+		if s.cap.add(n) {
+			s.capStop()
+		}
+	}
+	return s.stopped && s.err == errWorkCap
 }
 
 // errValue is the err function of IteratorContext.
@@ -1743,10 +1866,16 @@ func (s *stopSignal) charge(n int, site string) bool {
 }
 
 // spent runs when the budget is reached: it reports the units to the test
-// hook, starts a new budget and polls.
+// hook, charges them to the work cap if there is one, starts a new budget and
+// polls. A cap stop halts through the same path as a cancellation.
 func (s *stopSignal) spent(n int, site string) bool {
 	if s.unitHook != nil {
 		s.unitHook(s.units, n)
+	}
+	if s.cap != nil && s.cap.add(s.units) {
+		s.units = 0
+		s.capStop()
+		return true
 	}
 	s.units = 0
 	return s.poll(site, false)
@@ -1868,6 +1997,25 @@ func (r *RRule) iteratorContext(ctx context.Context) (Next, func() error, *stopS
 		return emptyNext, sig.errValue, sig
 	}
 	return c.rIterator.nextContext, sig.errValue, sig
+}
+
+// cappedIterator returns an iterator over the rule's occurrences that charges
+// its work to c and stops once c or a parent passes its limit; see workCap for
+// the contract. Until then next yields exactly what Iterator yields. The
+// signal has no context and is not passed to signalCreated, which observes
+// IteratorContext only.
+func (r *RRule) cappedIterator(c *workCap) (next Next, sig *stopSignal) {
+	ci := &contextIterator{signal: stopSignal{budget: pollUnits, cap: c}}
+	sig = &ci.signal
+	if r.empty {
+		return emptyNext, sig
+	}
+	ci.rIterator.sig = sig
+	r.initIterator(&ci.rIterator)
+	if sig.stopped {
+		return emptyNext, sig
+	}
+	return ci.rIterator.nextContext, sig
 }
 
 // Iterator return an iterator for RRule

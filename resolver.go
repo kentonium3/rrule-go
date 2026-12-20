@@ -20,11 +20,46 @@ type TZIDResolverFunc func(name string) (*time.Location, error)
 // ResolveTZID calls f(name).
 func (f TZIDResolverFunc) ResolveTZID(name string) (*time.Location, error) { return f(name) }
 
-// loadTZID returns the location a TZID value names. time.LoadLocation comes
-// first; only a name it cannot load goes to the resolver, and nothing is
-// cached. fromResolver reports that the resolver supplied the location. With
-// no resolver, the error is time.LoadLocation's, as in earlier versions.
+// zoneTable is the resolver a parse uses when its text defines zones in
+// VTIMEZONE components: the parse's own compiled locations, keyed by exact
+// TZID, then the Parser's resolver. It lives for one parse and is never
+// shared, so concurrent parses that define one name differently never mix.
+type zoneTable struct {
+	zones map[string]*time.Location
+	next  TZIDResolver
+}
+
+// ResolveTZID satisfies TZIDResolver, so a zoneTable can travel where the
+// Parser's resolver does. loadTZID reads the table itself and never calls it.
+func (z zoneTable) ResolveTZID(name string) (*time.Location, error) {
+	loc, _, err := loadTZID(name, z)
+	return loc, err
+}
+
+// withZones returns the resolver for a parse whose text defines zones: the
+// compiled zones first, then resolver. With no zones it returns resolver.
+func withZones(zones map[string]*time.Location, resolver TZIDResolver) TZIDResolver {
+	if len(zones) == 0 {
+		return resolver
+	}
+	return zoneTable{zones: zones, next: resolver}
+}
+
+// loadTZID returns the location a TZID value names. A name the parsed text
+// defines in a VTIMEZONE (a zoneTable) comes first, even one that
+// time.LoadLocation can load (RFC 5545 section 3.2.19), and is reported as
+// fromResolver so output writes the TZID as read. Otherwise
+// time.LoadLocation comes first; only a name it cannot load goes to the
+// resolver, and nothing is cached. fromResolver reports that the resolver
+// supplied the location. With no resolver, the error is time.LoadLocation's,
+// as in earlier versions.
 func loadTZID(name string, resolver TZIDResolver) (loc *time.Location, fromResolver bool, err error) {
+	if table, ok := resolver.(zoneTable); ok {
+		if loc := table.zones[name]; loc != nil {
+			return loc, true, nil
+		}
+		resolver = table.next
+	}
 	loc, err = parseTZID(name)
 	if err == nil || resolver == nil || name == "" {
 		return loc, false, err

@@ -88,7 +88,8 @@ Rule conformance checks (RFC 5545 section 3.3.10) apply only to parsed text:
 
 Text is read as RFC 5545 content lines (see [Calendar text](usage.md#calendar-text)),
 but this package reads only the DTSTART, RRULE, EXRULE, RDATE and EXDATE
-properties of one component. It does not read VTIMEZONE: a TZID must be a zone
+properties of one component, and the VTIMEZONE components that define its TZIDs
+(see [below](#calendar-components-and-vtimezone)). Any other TZID must be a zone
 `time.LoadLocation` can load, or one a `Parser.Resolver` maps. Other properties
 are ignored, together with their folded continuation lines (lines that start
 with a space or tab).
@@ -132,6 +133,102 @@ DTSTART is anchored when it is built, so only its text is stable.
 
 This package is a recurrence library, not a complete VCALENDAR event parser or
 an application scheduling/notification service.
+
+## Calendar components and VTIMEZONE
+
+Since v1.15.0 text is read by component, and VTIMEZONE definitions in it are
+used (see [usage](usage.md#calendar-text-and-vtimezone)).
+
+### Components
+
+- The rule or set comes from one candidate component: bare properties, a VEVENT,
+  VTODO or VJOURNAL (optionally inside a VCALENDAR), or a VCALENDAR's own
+  properties. A calendar with several events is not supported: pass one event's
+  text.
+- These are errors in both default and Lenient mode: a BEGIN with no END, an END
+  with no BEGIN or that does not match its BEGIN, a BEGIN or END with no
+  component name, more than one candidate component (two events, two VCALENDARs,
+  bare properties beside a VCALENDAR or an event, or rule properties in the
+  VCALENDAR beside an event), a VTIMEZONE anywhere but at the top or directly in
+  the VCALENDAR, a component other than STANDARD or DAYLIGHT inside a VTIMEZONE,
+  and two VTIMEZONEs with the same TZID. v1.14.0 ignored BEGIN and END lines, so
+  stored text with such a structure parsed then; see the
+  [changelog](../CHANGELOG.md) for the migration.
+- Nested components without a VTIMEZONE have no depth limit. A component name
+  longer than 8 KiB is an error.
+- The rule entry points accept only DTSTART and RRULE inside the component; use
+  a set entry point for a whole event.
+
+### VTIMEZONE definitions
+
+- A VTIMEZONE has exactly one TZID and at least one STANDARD or DAYLIGHT
+  observance. Each observance has exactly one DTSTART, TZOFFSETFROM and
+  TZOFFSETTO and at most one RRULE. DTSTART and RDATE values are local
+  date-times (no DATE, PERIOD, UTC or TZID); UNTIL is a UTC date-time. Offsets are
+  `+HHMM` or `+HHMMSS` with hours 00 to 23; `-0000` is rejected. Other
+  properties, including `X-` properties, TZURL and the RFC 7808 ones, are
+  ignored; TZURL is never fetched.
+- An observance's onsets are its RRULE's occurrences, which include DTSTART only
+  when the rule produces it, and its RDATEs; without an RRULE, its DTSTART and
+  RDATEs. Each is read in the observance's TZOFFSETFROM. RDATEs are onsets
+  whatever UNTIL and COUNT say. Identical onsets at one instant count once;
+  conflicting ones are an error.
+- Before the earliest onset, its TZOFFSETFROM applies, named numerically (such
+  as `+0130`), as daylight time when that onset is STANDARD.
+- Supported zone profile: observance rules with FREQ=YEARLY and RFC 5545 rule
+  parts only (no inline DTSTART or BYEASTER), every offset within 24 hours of
+  UTC, each change at most 24 hours, and changes more than 72 hours apart. Every
+  IANA zone's history from 1970 to 2037 fits it. A VTIMEZONE outside it is an
+  error.
+- A compiled zone's offsets are supported until 9999-12-31 00:00 UTC. Open rules
+  run to the end of local year 9999, and the last offset stays in force after the
+  last onset. An onset in local year 10000, which in a zone east of UTC can fall
+  on the last UTC day of 9999, is not expanded.
+- A compiled zone lists its transitions explicitly up to year 9999, with no POSIX
+  TZ rule for later times. A zone with yearly daylight saving changes holds about
+  16,000 transitions, about 150 KB. Compiling it takes on the order of 20 ms and
+  3 MB of allocation on a current desktop, since its rules are expanded to year
+  9999. Every parse of text that carries a VTIMEZONE compiles it, even when no
+  value uses it, and nothing is cached between parses. To parse many texts in the
+  same zone, compile it once with `ParseVTimezone`, supply it through
+  `Parser.Resolver`, and leave the VTIMEZONE out of the text.
+- `String()` writes the TZID name only, never the VTIMEZONE; see
+  [writing back](usage.md#writing-back).
+- A zone named `UTC` whose offset changes, such as a VTIMEZONE with `TZID:UTC`
+  at `+0000` in winter and `+0100` in summer, used in code for a DTSTART at a
+  zero offset, is written with `Z`. Read back, even with the VTIMEZONE prepended,
+  the rule is anchored to UTC, so its summer occurrences are an hour later. Go
+  1.16 cannot tell such a location from `time.FixedZone("UTC", 0)`, which keeps
+  `Z`. Parsed text is not affected: it writes the TZID. A DTSTART at a non-zero
+  offset in a location named `UTC` is written with its TZID and local time.
+
+### Limits
+
+Compiling VTIMEZONEs is bounded in time and memory. Exceeding a limit is an
+error that starts with `VTIMEZONE <tzid>:`, or `VTIMEZONE (line N):` (N
+is its BEGIN line) when the error comes before its TZID is read, such as the
+count and size limits, and names the limit; nothing is truncated. Text
+without a VTIMEZONE meets none of these limits, apart from the 8 KiB component
+name above.
+
+| Limit | Value |
+|---|---|
+| VTIMEZONE components in one parse | 64 |
+| Size of one VTIMEZONE (its unfolded lines) | 256 KiB |
+| Length of one unfolded line in a VTIMEZONE | 8 KiB |
+| Observances per VTIMEZONE | 1,000 |
+| RDATE values per VTIMEZONE | 10,000 |
+| Values in one list part of an observance RRULE | 64 |
+| BYHOUR × BYMINUTE × BYSECOND list sizes in one observance RRULE | 24 |
+| Estimated expansion cost (years scanned, weighted for BYSETPOS and list filters, or the rule's memory footprint if larger) | 40,000 per VTIMEZONE, 160,000 per parse |
+| Raw onsets, before identical ones merge | 100,000 per VTIMEZONE, 400,000 per parse |
+| Iterator work, a backstop to the estimate | 48 million units per VTIMEZONE, 192 million per parse |
+| Distinct offsets, flags and names besides the time before the first onset | 255 per VTIMEZONE |
+| Bytes of zone names, one terminating byte each included | 255 per VTIMEZONE |
+
+The limits bound what VTIMEZONE processing adds. Reading and unfolding the text
+costs time and memory in proportion to its size, as in v1.14.0, before any limit
+is checked: bound the size of untrusted input yourself.
 
 ## Timezone data and unusual transitions
 
