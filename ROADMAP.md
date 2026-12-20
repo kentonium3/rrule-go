@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: December 18, 2026
+Last updated: December 20, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
@@ -10,7 +10,6 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
-| [1.15.0](https://github.com/kentonium3/rrule-go/milestone/9) | VTIMEZONE definitions | Turn a VTIMEZONE definition ([§3.6.5](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.6.5)) into a `*time.Location` that `Parser.Resolver` can return, for calendar files that carry their own time zones instead of IANA names. This is the last RFC 5545 gap after 1.14.0. | Planned, design first |
 | [1.16.0](https://github.com/kentonium3/rrule-go/milestone/10) | RSCALE and SKIP | [RFC 7529](https://www.rfc-editor.org/rfc/rfc7529.html) `RSCALE=GREGORIAN` with `SKIP=BACKWARD` or `SKIP=FORWARD`, which move an occurrence on a missing date (such as the 31st of a short month) instead of skipping it. Rules without them are unchanged. | When users ask for it |
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.
@@ -51,16 +50,17 @@ No 2.0 is scheduled. Every item above fits in 1.x without breaking existing call
 
 ## Released
 
-- **v1.14.0** ([milestone 1.14.0](https://github.com/kentonium3/rrule-go/milestone/8)): RDATE values of type PERIOD are accepted ([#56](https://github.com/kentonium3/rrule-go/issues/56)); RDATE and EXDATE times in a daylight-saving gap or fold resolve as DTSTART does ([#58](https://github.com/kentonium3/rrule-go/issues/58)); eligible `Between`, `After`, `AfterN` and `Contains` queries start near the queried instant instead of at DTSTART, with identical results ([#41](https://github.com/kentonium3/rrule-go/issues/41)); and BYEASTER with a DTSTART before year 0 no longer panics ([#61](https://github.com/kentonium3/rrule-go/issues/61)).
-- **v1.13.0** ([milestone 1.13.0](https://github.com/kentonium3/rrule-go/milestone/7)): `AfterN`, `Count` and `Contains` answer everyday queries in one walk; `Clone` copies a rule or set without sharing state; `IteratorContext` and `BetweenContext` stop an evaluation when a context is done; UNTIL stops iteration in every time zone; and mixed numbered and plain BYDAY values match either entry ([#48](https://github.com/kentonium3/rrule-go/issues/48), contributed in [#49](https://github.com/kentonium3/rrule-go/pull/49)).
-- **v1.12.2** ([GHSA-3v97-p5xq-873w](https://github.com/kentonium3/rrule-go/security/advisories/GHSA-3v97-p5xq-873w)): one call to `Next` no longer builds a whole period of a dense rule, which could take gigabytes of memory.
-- **v1.12.1:** only ASCII letters fold to upper case, and an RRULE line without a colon is rejected again (`Parser{Lenient: true}` keeps the earlier reading in sets).
-- **v1.12.0** ([milestone 1.12.0](https://github.com/kentonium3/rrule-go/milestone/6)): rule and set text is read as calendar applications export it, `Parser.Resolver` maps TZIDs Go cannot load, `Set.String()` output parses back, and RDATE and EXDATE DATE values stay DATE.
-- **v1.11.1** ([#27](https://github.com/kentonium3/rrule-go/issues/27), [#28](https://github.com/kentonium3/rrule-go/issues/28)): a rule starting in year 0 iterates for every frequency, and one `RRule` or `Set` can be iterated from several goroutines without a data race.
-- **v1.11.0** ([#15](https://github.com/kentonium3/rrule-go/issues/15), [#25](https://github.com/kentonium3/rrule-go/issues/25)): parsing rejects rule forms RFC 5545 forbids, with `Parser{Lenient: true}` for stored rules, and rule-set errors report their cause.
-- **v1.10.0** ([#14](https://github.com/kentonium3/rrule-go/issues/14)): a generated local time inside a spring-forward gap is interpreted with the offset before the gap and counted, as [Erratum 4271](https://www.rfc-editor.org/errata/eid4271) requires.
-- **v1.9.0** ([#5](https://github.com/kentonium3/rrule-go/issues/5), [#6](https://github.com/kentonium3/rrule-go/issues/6), [#7](https://github.com/kentonium3/rrule-go/issues/7)): sub-daily rules across daylight-saving changes, preserved and validated DTSTART/UNTIL forms, and repeated BY values; the module path changed (see [MIGRATION.md](MIGRATION.md)).
-- **v1.8.3:** panics and a hang on accepted rules, and long scans with UTC UNTIL.
+- **v1.15.0** (2026-12-20, [milestone 1.15.0](https://github.com/kentonium3/rrule-go/milestone/9)): calendar text is read by component, a VTIMEZONE in the text defines its TZID, and `ParseVTimezone` compiles one into a `*time.Location` for `Parser.Resolver` ([#64](https://github.com/kentonium3/rrule-go/issues/64)).
+- **v1.14.0** (2026-12-19, [milestone 1.14.0](https://github.com/kentonium3/rrule-go/milestone/8)): RDATE values of type PERIOD are accepted ([#56](https://github.com/kentonium3/rrule-go/issues/56)); RDATE and EXDATE times in a daylight-saving gap or fold resolve as DTSTART does ([#58](https://github.com/kentonium3/rrule-go/issues/58)); eligible `Between`, `After`, `AfterN` and `Contains` queries start near the queried instant instead of at DTSTART, with identical results ([#41](https://github.com/kentonium3/rrule-go/issues/41)); and BYEASTER with a DTSTART before year 0 no longer panics ([#61](https://github.com/kentonium3/rrule-go/issues/61)).
+- **v1.13.0** (2026-12-16, [milestone 1.13.0](https://github.com/kentonium3/rrule-go/milestone/7)): `AfterN`, `Count` and `Contains` answer everyday queries in one walk; `Clone` copies a rule or set without sharing state; `IteratorContext` and `BetweenContext` stop an evaluation when a context is done; UNTIL stops iteration in every time zone; and mixed numbered and plain BYDAY values match either entry ([#48](https://github.com/kentonium3/rrule-go/issues/48), contributed in [#49](https://github.com/kentonium3/rrule-go/pull/49)).
+- **v1.12.2** (2026-12-15, [GHSA-3v97-p5xq-873w](https://github.com/kentonium3/rrule-go/security/advisories/GHSA-3v97-p5xq-873w)): one call to `Next` no longer builds a whole period of a dense rule, which could take gigabytes of memory.
+- **v1.12.1** (2026-12-12): only ASCII letters fold to upper case, and an RRULE line without a colon is rejected again (`Parser{Lenient: true}` keeps the earlier reading in sets).
+- **v1.12.0** (2026-12-12, [milestone 1.12.0](https://github.com/kentonium3/rrule-go/milestone/6)): rule and set text is read as calendar applications export it, `Parser.Resolver` maps TZIDs Go cannot load, `Set.String()` output parses back, and RDATE and EXDATE DATE values stay DATE.
+- **v1.11.1** (2026-12-07, [#27](https://github.com/kentonium3/rrule-go/issues/27), [#28](https://github.com/kentonium3/rrule-go/issues/28)): a rule starting in year 0 iterates for every frequency, and one `RRule` or `Set` can be iterated from several goroutines without a data race.
+- **v1.11.0** (2026-12-07, [#15](https://github.com/kentonium3/rrule-go/issues/15), [#25](https://github.com/kentonium3/rrule-go/issues/25)): parsing rejects rule forms RFC 5545 forbids, with `Parser{Lenient: true}` for stored rules, and rule-set errors report their cause.
+- **v1.10.0** (2026-12-07, [#14](https://github.com/kentonium3/rrule-go/issues/14)): a generated local time inside a spring-forward gap is interpreted with the offset before the gap and counted, as [Erratum 4271](https://www.rfc-editor.org/errata/eid4271) requires.
+- **v1.9.0** (2026-10-29, [#5](https://github.com/kentonium3/rrule-go/issues/5), [#6](https://github.com/kentonium3/rrule-go/issues/6), [#7](https://github.com/kentonium3/rrule-go/issues/7)): sub-daily rules across daylight-saving changes, preserved and validated DTSTART/UNTIL forms, and repeated BY values; the module path changed (see [MIGRATION.md](MIGRATION.md)).
+- **v1.8.3** (2026-10-25): panics and a hang on accepted rules, and long scans with UTC UNTIL.
 
 ## Feedback
 

@@ -7,6 +7,8 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-20
+
 ### Upgrade Notes
 
 - **Text with mismatched components is an error, in Lenient mode too**
@@ -585,7 +587,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.14.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.15.0...main
+[1.15.0]: https://github.com/kentonium3/rrule-go/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/kentonium3/rrule-go/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/kentonium3/rrule-go/compare/v1.12.2...v1.13.0
 [1.12.2]: https://github.com/kentonium3/rrule-go/compare/v1.12.1...v1.12.2

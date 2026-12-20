@@ -4,7 +4,7 @@
 
 How rrule-go compares with RFC 5545 and python-dateutil 4.0.0, feature by feature. rrule-go began as a partial port of the rrule module from python-dateutil, the popular Python library, so dateutil shows what many users expect; RFC 5545 remains the authority on behavior. Each rrule-go gap names its milestone, or says it is exploratory or not planned; the [roadmap](https://github.com/kentonium3/rrule-go/blob/main/ROADMAP.md) describes the milestones. An [interactive version](https://kentonium3.github.io/rrule-go/) adds filters and coverage counts.
 
-Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.15.0 (release candidate), checked on 2026-12-19. Changes after rrule-go v1.15.0 (release candidate) are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
+Compared: RFC 5545, python-dateutil 4.0.0 and rrule-go v1.15.0, checked on 2026-12-20. Changes after rrule-go v1.15.0 are not reflected until the next check. The inputs used are in [tools/features/probe](../tools/features/probe/).
 
 ## Gaps in rrule-go by milestone
 
