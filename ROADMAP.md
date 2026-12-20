@@ -22,7 +22,10 @@ Each of these can ship in 1.x as an opt-in addition: existing rules and sets kee
 
 - **Several rules in one schedule.** `Set` holds one inclusion rule, and assigning another replaces it. A composition API could merge independent schedules into one ordered stream with exclusions, which is python-dateutil's largest remaining advantage. RFC 5545 leaves several RRULE properties in one component undefined ([§3.8.5.3](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.3)), so this would be an application-level extension. Open questions: a new type or a parser option, how each component keeps its own DTSTART, COUNT, UNTIL and time zone, what is copied or shared, and how composite schedules are serialized.
 - **Recurring exclusions (EXRULE).** RFC 5545 removed EXRULE ([Appendix A.3](https://www.rfc-editor.org/rfc/rfc5545.html#appendix-A.3)); the parser reads it but evaluation ignores it. It could follow composition as an explicit extension.
-- **Optional caching.** Repeated queries start a fresh iteration. A benchmark study on realistic workloads comes before any cache design.
+- **Optional caching.** Repeated queries start a fresh iteration, and every parse of a TZID loads its zone again with `time.LoadLocation`. A benchmark study on realistic workloads comes before any cache design.
+- **Occurrences with a duration.** Queries today see only occurrence starts, so `Between` misses an event that began before the window and is still running inside it. An event length, given by the caller or read from a VEVENT's DTEND or DURATION (which the parser now reads past but ignores), would allow queries for occurrences that overlap a window or are in progress at an instant. Open questions: where the length lives (rule, set or query), how DATE values and nominal durations such as `P1D` behave across a daylight-saving change, and how RDATE periods with their own ends fit in.
+- **Text and JSON encoding.** `RRule` and `Set` could implement `encoding.TextMarshaler` and `encoding.TextUnmarshaler`, so they encode to JSON, YAML or a database column as their RFC 5545 text without glue code. Open questions: whether decoding uses default or lenient parsing, and how a caller supplies a `Parser.Resolver`.
+- **Reverse iteration.** `Before` returns one occurrence; nothing returns the last N occurrences before a time, as `AfterN` does after one. A backward iterator or a `BeforeN` query would serve history views. Open question: whether it can reuse the positioned search of v1.14.0's queries rather than walking from DTSTART.
 
 ## Exploratory
 
@@ -34,6 +37,7 @@ These are proposals for feedback, not an implementation queue. Each needs a conc
 | Public gap and fold utilities | Applications need to inspect nonexistent or repeated wall times before building a schedule. |
 | Standalone Easter calculations | Consumers need Western, Orthodox or Julian Easter beyond the internal BYEASTER support. |
 | Broader ISO 8601 parsing | Week dates or other forms beyond the RFC 5545 formats and Go's layouts. |
+| Splitting a series | Calendar edits to "this and following events" ([RFC 5545 RANGE=THISANDFUTURE](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.2.13)) end one rule before a chosen occurrence and start another there, adjusting COUNT, UNTIL, RDATE and EXDATE. Applications write this by hand today. |
 
 Recreating Go's time zone facilities, or full python-dateutil parity, is not a goal.
 
