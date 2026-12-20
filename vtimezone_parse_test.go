@@ -40,21 +40,51 @@ func vpRuleResult(opt *ROption, err error) (parseResult, error) {
 	if err != nil {
 		return parseResult{}, err
 	}
-	return parseResult{all: r.All(), str: r.String()}, nil
+	return parseResult{all: vpFirst(r.Iterator()), str: r.String()}, nil
 }
 
 func vpRRuleResult(r *RRule, err error) (parseResult, error) {
 	if err != nil {
 		return parseResult{}, err
 	}
-	return parseResult{all: r.All(), str: r.String()}, nil
+	return parseResult{all: vpFirst(r.Iterator()), str: r.String()}, nil
 }
 
 func vpSetResult(s *Set, err error) (parseResult, error) {
 	if err != nil {
 		return parseResult{}, err
 	}
-	return parseResult{all: s.All(), str: s.String(), set: s}, nil
+	return parseResult{all: vpFirst(s.Iterator()), str: s.String(), set: s}, nil
+}
+
+// vpMaxOccurrences bounds the occurrences an entry point's result holds. The
+// fixtures produce far fewer; a fuzzed rule may have no end, and listing it
+// all would exhaust memory.
+const vpMaxOccurrences = 1000
+
+// An entry point's result holds at most vpMaxOccurrences occurrences, so a
+// fuzzed rule with no end cannot exhaust memory.
+func TestVPResultBounded(t *testing.T) {
+	got, err := vpSetResult(StrToRRuleSet("DTSTART:20250101T000000Z\nRRULE:FREQ=SECONDLY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.all) != vpMaxOccurrences {
+		t.Fatalf("%d occurrences, want %d", len(got.all), vpMaxOccurrences)
+	}
+}
+
+// vpFirst returns at most vpMaxOccurrences occurrences from next.
+func vpFirst(next Next) []time.Time {
+	var out []time.Time
+	for len(out) < vpMaxOccurrences {
+		t, ok := next()
+		if !ok {
+			break
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // vpLines splits text into lines, as a caller of the slice entry points

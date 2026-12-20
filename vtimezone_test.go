@@ -499,7 +499,7 @@ func TestVTimezoneIgnoredProperties(t *testing.T) {
 func TestVTimezoneTZID(t *testing.T) {
 	for _, c := range []struct{ written, want string }{
 		{`Foo\,Bar`, "Foo,Bar"},
-		{`A\;B\\C\nD`, "A;B\\C\nD"},
+		{`A\;B\\C`, "A;B\\C"},
 		{"/Example/Zone", "/Example/Zone"},
 		{"Eastern Standard Time", "Eastern Standard Time"},
 		{"case-Kept", "case-Kept"},
@@ -513,6 +513,55 @@ func TestVTimezoneTZID(t *testing.T) {
 	loc := mustZone(t, strings.Replace(vtzText("X", usStandard), "TZID:X", "TZID;X-P=1:Param Zone", 1))
 	if loc.String() != "Param Zone" {
 		t.Fatalf("name %q", loc.String())
+	}
+}
+
+// ParseVTimezone rejects a TZID that no TZID parameter can hold: one with a
+// double quote or a control character other than a tab. A rule in such a
+// location would write text that cannot be read back. Set parsing does not
+// register such a zone, so no rule resolves to it, and the rest of the text
+// still parses.
+func TestParseVTimezoneTZIDNotWritable(t *testing.T) {
+	for _, written := range []string{`A"B`, `A""B`, `Line\nBreak`, "Ctl\x01X", "Del\x7fX"} {
+		text := vtzText(written, usStandard, usDaylight)
+		if loc, err := ParseVTimezone(text); err == nil {
+			t.Errorf("TZID:%q: accepted as %q", written, loc.String())
+		} else if !strings.Contains(err.Error(), "TZID") {
+			t.Errorf("TZID:%q: error %q does not name the TZID", written, err)
+		}
+		set, err := StrToRRuleSet(text + "\nDTSTART:20200101T000000Z\nRRULE:FREQ=DAILY;COUNT=2")
+		if err != nil {
+			t.Errorf("TZID:%q in set text: %v", written, err)
+		} else if n := len(set.All()); n != 2 {
+			t.Errorf("TZID:%q in set text: %d occurrences, want 2", written, n)
+		}
+	}
+	// A quoted parameter that names the unregistered zone does not resolve
+	// to it.
+	text := vtzText(`A""B`, usStandard, usDaylight) + "\nDTSTART;TZID=\"A\"\"B\":20200101T000000\nRRULE:FREQ=DAILY;COUNT=2"
+	if set, err := StrToRRuleSet(text); err == nil {
+		t.Errorf("TZID=\"A\"\"B\" resolved to the VTIMEZONE: %q", set.String())
+	}
+	// Names with a tab, ';', ':' or ',' stay valid, and rules in them read
+	// back.
+	for _, written := range []string{"Tab\tX", `A\;B`, "A:B", `A\,B`} {
+		loc := mustZone(t, vtzText(written, usStandard, usDaylight))
+		r, err := NewRRule(ROption{Freq: DAILY, Count: 2, Dtstart: time.Date(2020, 7, 1, 9, 0, 0, 0, loc)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := Parser{Resolver: TZIDResolverFunc(func(name string) (*time.Location, error) {
+			if name == loc.String() {
+				return loc, nil
+			}
+			return nil, fmt.Errorf("unknown %q", name)
+		})}
+		back, err := p.RRule(r.String())
+		if err != nil {
+			t.Errorf("TZID:%q: %q does not read back: %v", written, r.String(), err)
+		} else if back.String() != r.String() || !back.All()[0].Equal(r.All()[0]) {
+			t.Errorf("TZID:%q: read back as %q", written, back.String())
+		}
 	}
 }
 
