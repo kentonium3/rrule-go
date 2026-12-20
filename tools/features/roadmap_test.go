@@ -92,13 +92,13 @@ func TestRoadmapRender(t *testing.T) {
 	if expl == "" {
 		t.Fatal("no Exploratory section")
 	}
-	for _, c := range []string{"Calendar arithmetic like dateutil", "Public gap and fold utilities", "Standalone Easter calculations", "Broader ISO 8601 parsing"} {
+	for _, c := range []string{"Calendar arithmetic like dateutil", "Public gap and fold utilities", "Standalone Easter calculations", "Broader ISO 8601 parsing", "Splitting a series"} {
 		if !strings.Contains(expl, c) {
 			t.Errorf("Exploratory table lost row %q", c)
 		}
 	}
-	if n := strings.Count(expl, "<tr>"); n != 5 {
-		t.Errorf("Exploratory table has %d rows with the header, want 5", n)
+	if n := strings.Count(expl, "<tr>"); n != 6 {
+		t.Errorf("Exploratory table has %d rows with the header, want 6", n)
 	}
 
 	for _, want := range []string{
