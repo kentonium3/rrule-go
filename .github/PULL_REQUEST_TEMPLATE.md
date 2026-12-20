@@ -9,4 +9,5 @@ List the checks you ran and their results.
 
 ## Changelog
 
-- [ ] Added an Unreleased entry, or explained below why no user-facing entry is needed.
+- [ ] Described the user-facing effect above, or explained why there is none. A proposed
+      CHANGELOG.md entry is welcome but optional; the maintainer writes the final entry.
