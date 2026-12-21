@@ -116,7 +116,7 @@ proposed next, in this order:
 
 | Release | Theme | What it adds |
 |---|---|---|
-| 2.0 | A modern API | Several rules and recurring exclusions (EXRULE) in one schedule, `for … range` iteration, clearer "no occurrence" results; Go 1.23 or later |
+| 2.0 | A modern API | Several rules and recurring exclusions (EXRULE) in one schedule, `for … range` iteration, clearer "no occurrence" results, and errors that say what is wrong, where, and how to fix it; Go 1.23 or later |
 | 2.1 | Storing schedules | Text and JSON encoding of rules and sets |
 | 2.2 | Events with a length | Durations, and queries for events that overlap a window or are in progress |
 | 2.3 | Looking backward | The last N occurrences before a time, and reverse iteration |
