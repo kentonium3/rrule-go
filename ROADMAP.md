@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: December 20, 2026
+Last updated: December 21, 2026
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
@@ -8,24 +8,30 @@ This page lists the planned milestones and what each is meant to contain. It sta
 
 ## Milestones
 
+rrule-go implements all of RFC 5545 recurrence, which was its first goal. The milestones below are a proposed plan for version 2. The order reflects our current view of value; feedback from users can change it, and is the best way to move an item up.
+
 | Milestone | Theme | Planned content | Status |
 | --- | --- | --- | --- |
-| [1.16.0](https://github.com/kentonium3/rrule-go/milestone/10) | RSCALE and SKIP | [RFC 7529](https://www.rfc-editor.org/rfc/rfc7529.html) `RSCALE=GREGORIAN` with `SKIP=BACKWARD` or `SKIP=FORWARD`, which move an occurrence on a missing date (such as the 31st of a short month) instead of skipping it. Rules without them are unchanged. | When users ask for it |
+| [2.0.0](https://github.com/kentonium3/rrule-go/milestone/3) | A modern API and several rules in one schedule | The module path becomes `github.com/kentonium3/rrule-go/v2` and the minimum Go version 1.23. `Before` and `After` report when there is no occurrence instead of returning a zero time. DTSTART and UNTIL can be explicitly unset, so the zero time is an ordinary value. Rules and sets work with `for … range`. Internal tables that are exported today become private. Errors become consistent and inspectable: every parse and validation error says what is wrong, where (line, property and value) and how to fix it; one exported error type carries those details for `errors.As`; sentinel errors name each category for `errors.Is`; and an iterator reports why it stopped, such as a cancelled context or a work limit, instead of ending silently. A `Set` holds several rules and recurring exclusions (EXRULE), combined as python-dateutil does; RFC 5545 leaves several RRULEs undefined ([§3.8.5.3](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.3)) and removed EXRULE, so both are explicit extensions. | Proposed |
+| [2.1.0](https://github.com/kentonium3/rrule-go/milestone/11) | Storing schedules | `RRule` and `Set` implement `encoding.TextMarshaler` and `encoding.TextUnmarshaler`, so they encode to JSON, YAML or a database column as their RFC 5545 text without glue code. | Proposed |
+| [2.2.0](https://github.com/kentonium3/rrule-go/milestone/12) | Events with a length | Occurrences can carry a duration, given by the caller or read from a VEVENT's DTEND or DURATION, so a query can find events that overlap a window or are in progress at an instant. Public helpers report whether a wall time falls in a daylight-saving gap or fold. | Proposed |
+| [2.3.0](https://github.com/kentonium3/rrule-go/milestone/13) | Looking backward | `BeforeN` and reverse iteration return the occurrences before a time, latest first, for history views. | Proposed |
+| [2.4.0](https://github.com/kentonium3/rrule-go/milestone/14) | Editing a series | Split a series for an edit to "this and following events" ([RFC 5545 RANGE=THISANDFUTURE](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.2.13)): end one rule before a chosen occurrence and start another there, adjusting COUNT, UNTIL, RDATE and EXDATE. | Proposed |
+| [2.5.0](https://github.com/kentonium3/rrule-go/milestone/10) | Missing dates | [RFC 7529](https://www.rfc-editor.org/rfc/rfc7529.html) `RSCALE=GREGORIAN` with `SKIP=BACKWARD` or `SKIP=FORWARD`, which move an occurrence on a missing date (such as the 31st of a short month) instead of skipping it. | Proposed |
 
 Correctness fixes are not held for feature milestones: a crash, hang or RFC violation can get a patch release of its own.
 
 **Not planned:** the leap second `BYSECOND=60`. Rules with it are accepted, but second 60 never occurs, because Go's `time` package has no leap seconds. A concrete need can reopen this.
 
+## Version 2 and the 1.x line
+
+Version 2 is where new features go. Its module path, `github.com/kentonium3/rrule-go/v2`, lets a program import both versions while it migrates, and a migration guide will cover every change to existing calls. Release candidates come first.
+
+The 1.x line keeps Go 1.16 as its minimum and receives bug and security fixes, but no new features, for 12 months after 2.0.0 is released.
+
 ## Needs design before scheduling
 
-Each of these can ship in 1.x as an opt-in addition: existing rules and sets keep their current results unless a caller asks for the new behavior. Each waits for a concrete user example.
-
-- **Several rules in one schedule.** `Set` holds one inclusion rule, and assigning another replaces it. A composition API could merge independent schedules into one ordered stream with exclusions, which is python-dateutil's largest remaining advantage. RFC 5545 leaves several RRULE properties in one component undefined ([§3.8.5.3](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.8.5.3)), so this would be an application-level extension. Open questions: a new type or a parser option, how each component keeps its own DTSTART, COUNT, UNTIL and time zone, what is copied or shared, and how composite schedules are serialized.
-- **Recurring exclusions (EXRULE).** RFC 5545 removed EXRULE ([Appendix A.3](https://www.rfc-editor.org/rfc/rfc5545.html#appendix-A.3)); the parser reads it but evaluation ignores it. It could follow composition as an explicit extension.
 - **Optional caching.** Repeated queries start a fresh iteration, and every parse of a TZID loads its zone again with `time.LoadLocation`. A benchmark study on realistic workloads comes before any cache design.
-- **Occurrences with a duration.** Queries today see only occurrence starts, so `Between` misses an event that began before the window and is still running inside it. An event length, given by the caller or read from a VEVENT's DTEND or DURATION (which the parser now reads past but ignores), would allow queries for occurrences that overlap a window or are in progress at an instant. Open questions: where the length lives (rule, set or query), how DATE values and nominal durations such as `P1D` behave across a daylight-saving change, and how RDATE periods with their own ends fit in.
-- **Text and JSON encoding.** `RRule` and `Set` could implement `encoding.TextMarshaler` and `encoding.TextUnmarshaler`, so they encode to JSON, YAML or a database column as their RFC 5545 text without glue code. Open questions: whether decoding uses default or lenient parsing, and how a caller supplies a `Parser.Resolver`.
-- **Reverse iteration.** `Before` returns one occurrence; nothing returns the last N occurrences before a time, as `AfterN` does after one. A backward iterator or a `BeforeN` query would serve history views. Open question: whether it can reuse the positioned search of v1.14.0's queries rather than walking from DTSTART.
 
 ## Exploratory
 
@@ -33,23 +39,17 @@ These are proposals for feedback, not an implementation queue. Each needs a conc
 
 | Candidate | What would justify it |
 | --- | --- |
-| Calendar arithmetic like dateutil's [`relativedelta`](https://dateutil.readthedocs.io/en/stable/relativedelta.html) | Month arithmetic with end-of-month clamping, nth-weekday adjustment and calendar differences, which Go's `time` normalization does not give. |
-| Public gap and fold utilities | Applications need to inspect nonexistent or repeated wall times before building a schedule. |
+| Calendar arithmetic like dateutil's [`relativedelta`](https://dateutil.readthedocs.io/en/stable/relativedelta.html) | Month arithmetic with end-of-month clamping, nth-weekday adjustment and calendar differences, which Go's `time` normalization does not give. General Go date libraries already offer some of this. |
 | Standalone Easter calculations | Consumers need Western, Orthodox or Julian Easter beyond the internal BYEASTER support. |
 | Broader ISO 8601 parsing | Week dates or other forms beyond the RFC 5545 formats and Go's layouts. |
-| Splitting a series | Calendar edits to "this and following events" ([RFC 5545 RANGE=THISANDFUTURE](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.2.13)) end one rule before a chosen occurrence and start another there, adjusting COUNT, UNTIL, RDATE and EXDATE. Applications write this by hand today. |
 
 Recreating Go's time zone facilities, or full python-dateutil parity, is not a goal.
-
-## Version 2.0
-
-No 2.0 is scheduled. Every item above fits in 1.x without breaking existing callers. A 2.0 is reserved for changes that can't be made any other way, such as how an unset `ROption` time is represented, or the defaults for several RRULEs and EXRULE. It would use the module path `github.com/kentonium3/rrule-go/v2`, so a program can import both versions while it migrates. Release candidates would come first, and 1.x would keep receiving fixes for a stated period.
 
 ## How we choose work
 
 - **RFC 5545 is authoritative** for standard behavior. Where earlier code or python-dateutil differs from it, this library follows the RFC. Python output is a comparison input, not proof of correctness. Extensions such as BYEASTER stay identified as extensions.
 - **Safety first:** anything that can crash or hang a service on accepted input comes before features.
-- **Compatibility:** existing callers keep working. Behavior changes only where it breaks the RFC, with migration notes; additions ship in minor releases. Go 1.16 remains the minimum unless a documented proposal changes it.
+- **Compatibility:** existing callers keep working within a major version. Behavior changes only where it breaks the RFC, with migration notes; additions ship in minor releases. The minimum Go version is 1.16 for 1.x and 1.23 for 2.x.
 - **Evidence:** behavior changes need focused regression tests, an RFC rationale, compatibility comparisons against the previous release, race testing, fuzzing and review independent of the implementer. Performance features need reproducible benchmarks.
 
 ## Released

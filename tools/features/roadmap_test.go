@@ -58,11 +58,16 @@ func TestRoadmapRender(t *testing.T) {
 	page := renderRoadmapSource(t, doc, src)
 
 	cards := regexp.MustCompile(`(?s)<article class="card".*?</article>`).FindAllString(page, -1)
-	if len(cards) != 1 {
-		t.Fatalf("got %d milestone cards, want 1", len(cards))
+	if len(cards) != 6 {
+		t.Fatalf("got %d milestone cards, want 6", len(cards))
 	}
 	for i, want := range []struct{ key, num, status string }{
-		{"1.16.0", "10", "When users ask for it"},
+		{"2.0.0", "3", "Proposed"},
+		{"2.1.0", "11", "Proposed"},
+		{"2.2.0", "12", "Proposed"},
+		{"2.3.0", "13", "Proposed"},
+		{"2.4.0", "14", "Proposed"},
+		{"2.5.0", "10", "Proposed"},
 	} {
 		link := `<a href="https://github.com/kentonium3/rrule-go/milestone/` + want.num + `">` + want.key + `</a>`
 		if !strings.Contains(cards[i], link) {
@@ -92,13 +97,13 @@ func TestRoadmapRender(t *testing.T) {
 	if expl == "" {
 		t.Fatal("no Exploratory section")
 	}
-	for _, c := range []string{"Calendar arithmetic like dateutil", "Public gap and fold utilities", "Standalone Easter calculations", "Broader ISO 8601 parsing", "Splitting a series"} {
+	for _, c := range []string{"Calendar arithmetic like dateutil", "Standalone Easter calculations", "Broader ISO 8601 parsing"} {
 		if !strings.Contains(expl, c) {
 			t.Errorf("Exploratory table lost row %q", c)
 		}
 	}
-	if n := strings.Count(expl, "<tr>"); n != 6 {
-		t.Errorf("Exploratory table has %d rows with the header, want 6", n)
+	if n := strings.Count(expl, "<tr>"); n != 4 {
+		t.Errorf("Exploratory table has %d rows with the header, want 4", n)
 	}
 
 	for _, want := range []string{
@@ -123,7 +128,8 @@ func TestRoadmapRender(t *testing.T) {
 		old := string(src[m[4]:m[5]])
 		changed := append(append(append([]byte{}, src[:m[4]]...), "In progress"...), src[m[5]:]...)
 		p := renderRoadmapSource(t, doc, changed)
-		if !strings.Contains(p, `<span class="status">In progress</span>`) || strings.Contains(p, `<span class="status">`+old+`</span>`) {
+		first := regexp.MustCompile(`(?s)<article class="card".*?</article>`).FindString(p)
+		if !strings.Contains(first, `<span class="status">In progress</span>`) || strings.Contains(first, `<span class="status">`+old+`</span>`) {
 			t.Errorf("card status does not follow the source (was %q)", old)
 		}
 	})
@@ -298,18 +304,18 @@ func TestRoadmapMilestones(t *testing.T) {
 	if _, err := loadRoadmap(src, "ROADMAP.md", repoRoot, doc); err != nil {
 		t.Fatalf("current files: %v", err)
 	}
-	row16 := regexp.MustCompile(`(?m)^\| \[1\.16\.0\].*\n`)
+	row20 := regexp.MustCompile(`(?m)^\| \[2\.0\.0\].*\n`)
 	firstMilestoneLink := regexp.MustCompile(`(?m)^\| (\[(\d+\.\d+\.\d+)\]\(https://github\.com/kentonium3/rrule-go/milestone/\d+\))`)
 	for _, tc := range []struct {
 		name string
 		edit func(string) string
 		want []string
 	}{
-		{"missing row", func(s string) string { return row16.ReplaceAllString(s, "") }, []string{"1.16.0 (milestone 10)", "no row"}},
+		{"missing row", func(s string) string { return row20.ReplaceAllString(s, "") }, []string{"2.0.0 (milestone 3)", "no row"}},
 		{"mismatched number", func(s string) string {
 			// A row that names another release links milestone 10.
-			return strings.Replace(s, "[1.16.0](https://github.com/kentonium3/rrule-go/milestone/10)", "[1.17.0](https://github.com/kentonium3/rrule-go/milestone/10)", 1)
-		}, []string{"1.17.0 links milestone 10", "milestone 10 is 1.16.0"}},
+			return strings.Replace(s, "[2.5.0](https://github.com/kentonium3/rrule-go/milestone/10)", "[1.17.0](https://github.com/kentonium3/rrule-go/milestone/10)", 1)
+		}, []string{"1.17.0 links milestone 10", "milestone 10 is 2.5.0"}},
 		{"not a milestone link", func(s string) string {
 			// The first milestone row, whichever release it is, loses its link.
 			link := firstMilestoneLink.FindStringSubmatchIndex(s)
@@ -317,16 +323,16 @@ func TestRoadmapMilestones(t *testing.T) {
 				return s
 			}
 			return s[:link[2]] + s[link[4]:link[5]] + s[link[3]:]
-		}, []string{"ROADMAP.md:13:", "Milestone cell"}},
+		}, []string{"ROADMAP.md:15:", "Milestone cell"}},
 		{"renamed column", func(s string) string {
 			return strings.Replace(s, "| Milestone | Theme | Planned content | Status |", "| Milestone | Theme | Content | Status |", 1)
-		}, []string{"ROADMAP.md:11:", "header"}},
+		}, []string{"ROADMAP.md:13:", "header"}},
 		{"no Milestones section", func(s string) string { return strings.Replace(s, "## Milestones", "## Plans", 1) }, []string{"Milestones"}},
 		{"escaped pipes in one header cell", func(s string) string {
 			i := strings.Index(s, "| Milestone | Theme | Planned content | Status |")
 			j := strings.Index(s[i:], "\n\n") + i
 			return s[:i] + "| Milestone\\|Theme\\|Planned content\\|Status |\n| --- |\n| [1.14.0](https://github.com/kentonium3/rrule-go/milestone/8) |" + s[j:]
-		}, []string{"ROADMAP.md:11:", "header"}},
+		}, []string{"ROADMAP.md:13:", "header"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			edited := tc.edit(string(src))
