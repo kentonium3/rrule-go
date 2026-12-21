@@ -111,19 +111,23 @@ including the behavior changes since teambition's last release.
 
 ## Roadmap
 
-rrule-go now implements all of RFC 5545 recurrence, which was its first goal. Candidates for
-further work include:
+rrule-go now implements all of RFC 5545 recurrence, which was its first goal. Version 2 is
+proposed next, in this order:
 
-- RFC 7529 `RSCALE` and `SKIP`, to move an occurrence on a missing date such as February 30
-  instead of dropping it;
-- several rules combined in one schedule, and recurring exclusions (EXRULE);
-- occurrences with a duration, so queries find events still in progress;
-- JSON and text encoding of rules and sets;
-- iterating backwards from a point in time.
+| Release | Theme | What it adds |
+|---|---|---|
+| 2.0 | A modern API | Several rules and recurring exclusions (EXRULE) in one schedule, `for … range` iteration, clearer "no occurrence" results; Go 1.23 or later |
+| 2.1 | Storing schedules | Text and JSON encoding of rules and sets |
+| 2.2 | Events with a length | Durations, and queries for events that overlap a window or are in progress |
+| 2.3 | Looking backward | The last N occurrences before a time, and reverse iteration |
+| 2.4 | Editing a series | Splitting a series for "this and following events" edits |
+| 2.5 | Missing dates | RFC 7529 `RSCALE` and `SKIP`, to move an occurrence on a date such as February 30 |
 
-The [roadmap](https://kentonium3.github.io/rrule-go/roadmap.html) ([plain text](ROADMAP.md))
-has the full list. Each candidate can arrive in 1.x without breaking existing callers. To ask
-for one, [open an issue](https://github.com/kentonium3/rrule-go/issues) with a concrete schedule.
+The order can change with feedback: to argue for an item, or propose another,
+[open an issue](https://github.com/kentonium3/rrule-go/issues) with a concrete schedule. Version 1
+keeps Go 1.16 and gets bug and security fixes for 12 months after 2.0 is released. The
+[roadmap](https://kentonium3.github.io/rrule-go/roadmap.html) ([plain text](ROADMAP.md)) has the
+details.
 
 ## Help wanted
 

@@ -7,9 +7,34 @@
   },
   "milestones": [
     {
-      "key": "1.16.0",
+      "key": "2.0.0",
+      "number": 3,
+      "title": "A modern API and several rules in one schedule"
+    },
+    {
+      "key": "2.1.0",
+      "number": 11,
+      "title": "Storing schedules"
+    },
+    {
+      "key": "2.2.0",
+      "number": 12,
+      "title": "Events with a length"
+    },
+    {
+      "key": "2.3.0",
+      "number": 13,
+      "title": "Looking backward"
+    },
+    {
+      "key": "2.4.0",
+      "number": 14,
+      "title": "Editing a series"
+    },
+    {
+      "key": "2.5.0",
       "number": 10,
-      "title": "RSCALE and SKIP, on request"
+      "title": "Missing dates"
     }
   ],
   "sections": [
@@ -332,8 +357,8 @@
             "status": "no",
             "note": "Last rule wins"
           },
-          "planned": "exploratory",
-          "planNote": "opt-in in 1.x; needs design and a user example"
+          "planned": "2.0.0",
+          "planNote": "an explicit extension in the v2 Set"
         },
         {
           "feature": "EXRULE",
@@ -347,8 +372,22 @@
             "status": "no",
             "note": "Parsed, then ignored"
           },
-          "planned": "exploratory",
-          "planNote": "opt-in in 1.x; needs design and a user example"
+          "planned": "2.0.0",
+          "planNote": "an explicit extension in the v2 Set"
+        },
+        {
+          "feature": "Splitting a series",
+          "detail": "Edit this and following occurrences",
+          "kind": "rfc-other",
+          "rfc": "RANGE=THISANDFUTURE (§3.2.13)",
+          "dateutil": {
+            "status": "no"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Applications adjust COUNT, UNTIL, RDATE and EXDATE by hand"
+          },
+          "planned": "2.4.0"
         }
       ]
     },
@@ -449,6 +488,22 @@
           }
         },
         {
+          "feature": "Last N occurrences before a time",
+          "detail": "Reverse iteration",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "partial",
+            "note": "before() gives one; a negative index lists the whole rule",
+            "basis": "source"
+          },
+          "rrulego": {
+            "status": "partial",
+            "note": "Before() gives one"
+          },
+          "planned": "2.3.0"
+        },
+        {
           "feature": "Count occurrences",
           "kind": "api",
           "rfc": "—",
@@ -514,7 +569,7 @@
             "note": "No cache; eligible Between, After, AfterN and Contains queries start near the queried instant, and other queries start at DTSTART"
           },
           "planned": "exploratory",
-          "planNote": "opt-in in 1.x; needs design and a user example"
+          "planNote": "needs a benchmark study on realistic workloads first"
         },
         {
           "feature": "Concurrent iteration of one value",
@@ -544,6 +599,37 @@
             "status": "yes",
             "note": "IteratorContext and BetweenContext take a context"
           }
+        },
+        {
+          "feature": "Occurrences with a duration",
+          "detail": "Find events that overlap a window or are in progress",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "no",
+            "note": "Occurrence starts only"
+          },
+          "rrulego": {
+            "status": "no",
+            "note": "Occurrence starts only; a VEVENT's DTEND and DURATION are read past"
+          },
+          "planned": "2.2.0"
+        },
+        {
+          "feature": "Standard text and JSON encoding",
+          "detail": "Store a rule or set as a field",
+          "kind": "api",
+          "rfc": "—",
+          "dateutil": {
+            "status": "partial",
+            "note": "str() of a single rule gives its RFC text; no JSON",
+            "basis": "source"
+          },
+          "rrulego": {
+            "status": "partial",
+            "note": "String() and the parse functions; no TextMarshaler or JSON"
+          },
+          "planned": "2.1.0"
         }
       ]
     },
@@ -572,8 +658,8 @@
           "rrulego": {
             "status": "no"
           },
-          "planned": "1.16.0",
-          "planNote": "Gregorian only, when users ask for it"
+          "planned": "2.5.0",
+          "planNote": "Gregorian only"
         },
         {
           "feature": "Calendar arithmetic",
@@ -601,7 +687,7 @@
           "rrulego": {
             "status": "no"
           },
-          "planned": "exploratory"
+          "planned": "2.2.0"
         },
         {
           "feature": "Standalone Easter dates",
