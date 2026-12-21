@@ -111,8 +111,8 @@ including the behavior changes since teambition's last release.
 
 ## Roadmap
 
-rrule-go now implements all of RFC 5545 recurrence, which was its first goal. Further work
-waits for users to ask for it. Candidates include:
+rrule-go now implements all of RFC 5545 recurrence, which was its first goal. Candidates for
+further work include:
 
 - RFC 7529 `RSCALE` and `SKIP`, to move an occurrence on a missing date such as February 30
   instead of dropping it;
