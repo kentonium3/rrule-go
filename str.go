@@ -35,6 +35,9 @@ func strToTimeInLoc(str string, loc *time.Location) (time.Time, error) {
 }
 
 func (f Frequency) String() string {
+	if f < YEARLY || f > SECONDLY {
+		return "Frequency(" + strconv.Itoa(int(f)) + ")"
+	}
 	return [...]string{
 		"YEARLY", "MONTHLY", "WEEKLY", "DAILY",
 		"HOURLY", "MINUTELY", "SECONDLY"}[f]

@@ -1,6 +1,6 @@
 # rrule-go roadmap
 
-Last updated: December 21, 2026
+Last updated: January 2, 2027
 
 rrule-go is a maintained Go library for evaluating calendar recurrence rules. Our first priority is predictable, safe behavior under [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html). We also add selected scheduling conveniences inspired by [python-dateutil](https://github.com/dateutil/dateutil) where they solve practical problems for Go applications.
 
@@ -54,6 +54,7 @@ Recreating Go's time zone facilities, or full python-dateutil parity, is not a g
 
 ## Released
 
+- **v1.15.1** (2027-01-02, [#74](https://github.com/kentonium3/rrule-go/issues/74)): `NewRRule` rejects a `Freq` outside the seven RFC 5545 frequencies, which made iteration never end.
 - **v1.15.0** (2026-12-20, [milestone 1.15.0](https://github.com/kentonium3/rrule-go/milestone/9)): calendar text is read by component, a VTIMEZONE in the text defines its TZID, and `ParseVTimezone` compiles one into a `*time.Location` for `Parser.Resolver` ([#64](https://github.com/kentonium3/rrule-go/issues/64)).
 - **v1.14.0** (2026-12-19, [milestone 1.14.0](https://github.com/kentonium3/rrule-go/milestone/8)): RDATE values of type PERIOD are accepted ([#56](https://github.com/kentonium3/rrule-go/issues/56)); RDATE and EXDATE times in a daylight-saving gap or fold resolve as DTSTART does ([#58](https://github.com/kentonium3/rrule-go/issues/58)); eligible `Between`, `After`, `AfterN` and `Contains` queries start near the queried instant instead of at DTSTART, with identical results ([#41](https://github.com/kentonium3/rrule-go/issues/41)); and BYEASTER with a DTSTART before year 0 no longer panics ([#61](https://github.com/kentonium3/rrule-go/issues/61)).
 - **v1.13.0** (2026-12-16, [milestone 1.13.0](https://github.com/kentonium3/rrule-go/milestone/7)): `AfterN`, `Count` and `Contains` answer everyday queries in one walk; `Clone` copies a rule or set without sharing state; `IteratorContext` and `BetweenContext` stop an evaluation when a context is done; UNTIL stops iteration in every time zone; and mixed numbered and plain BYDAY values match either entry ([#48](https://github.com/kentonium3/rrule-go/issues/48), contributed in [#49](https://github.com/kentonium3/rrule-go/pull/49)).

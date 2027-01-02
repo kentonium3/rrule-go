@@ -1,6 +1,6 @@
 # Supported boundaries and known limitations
 
-These describe the maintained v1.15.0 implementation. They are not a promise of
+These describe the maintained v1.15.1 implementation. They are not a promise of
 complete iCalendar component support. The [changelog](../CHANGELOG.md) owns
 release-specific corrections, and the [time-zone guide](timezones.md) explains
 date/time behavior.
@@ -23,6 +23,13 @@ date/time behavior.
   BYEASTER uses the proleptic Gregorian Easter for them. On 32-bit platforms,
   iteration from a DTSTART far before year -5,000,000 can stop early, because the
   iterator counts days to year 9999 in an `int`.
+- `NewRRule` validates its options, but `RRule.DTStart`, `RRule.Until`,
+  `Set.DTStart` and `Set.RRule` rebuild a rule from its `OrigOptions` without
+  checking them again. Editing a built rule's `OrigOptions`, or using a zero-value
+  `RRule` built without `NewRRule`, can give a rule that never ends. To change a
+  rule, edit a `Clone`'s options and pass them to `NewRRule`. If those options'
+  `Dtstart` is zero, set it to `r.GetDTStart()` first, or `NewRRule` uses the
+  current time and the schedule moves.
 - Go 1.16 remains supported. The fuzz-test file requires Go 1.18 or later.
 - External positional `ROption` literals must use keyed fields in v1.9.0. See
   [migration](../MIGRATION.md) for this and the module-path change.
