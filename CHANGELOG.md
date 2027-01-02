@@ -7,6 +7,21 @@ are not yet tagged. Future intentions belong in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
+## [1.15.1] - 2027-01-02
+
+### Fixed
+
+- **An invalid `Freq` is an error instead of a rule that never ends**
+  ([#74](https://github.com/kentonium3/rrule-go/issues/74)). `NewRRule`
+  accepted a `Frequency` outside `YEARLY` to `SECONDLY` with no error, and
+  iterating the rule could then never end, even with COUNT set. It now returns the
+  error `freq must be one of YEARLY, MONTHLY, WEEKLY, DAILY, HOURLY, MINUTELY,
+  SECONDLY`. Every out-of-range value is rejected, including a few options that
+  happened to terminate before, such as `Freq: -1` with `Count: 1`. Rule text is
+  unaffected, because the parser already rejected unknown FREQ values.
+  `Frequency.String()` returns `Frequency(<n>)` for such a value instead of
+  panicking.
+
 ## [1.15.0] - 2026-12-20
 
 ### Upgrade Notes
@@ -588,7 +603,8 @@ the module path `github.com/teambition/rrule-go`, the public API, and Go 1.16 su
 
 Earlier history belongs to the [original project](https://github.com/teambition/rrule-go).
 
-[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.15.0...main
+[Unreleased]: https://github.com/kentonium3/rrule-go/compare/v1.15.1...main
+[1.15.1]: https://github.com/kentonium3/rrule-go/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/kentonium3/rrule-go/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/kentonium3/rrule-go/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/kentonium3/rrule-go/compare/v1.12.2...v1.13.0

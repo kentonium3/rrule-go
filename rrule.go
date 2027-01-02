@@ -542,6 +542,12 @@ func validateRanges(arg ROption, maxSecond int) error {
 		return errors.New("interval must be greater than 0")
 	}
 
+	// An out-of-range Freq left iteration unable to advance. The check runs
+	// last so input invalid in another way keeps its earlier message.
+	if arg.Freq < YEARLY || arg.Freq > SECONDLY {
+		return errors.New("freq must be one of YEARLY, MONTHLY, WEEKLY, DAILY, HOURLY, MINUTELY, SECONDLY")
+	}
+
 	return nil
 }
 
