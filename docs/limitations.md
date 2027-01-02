@@ -27,7 +27,9 @@ date/time behavior.
   `Set.DTStart` and `Set.RRule` rebuild a rule from its `OrigOptions` without
   checking them again. Editing a built rule's `OrigOptions`, or using a zero-value
   `RRule` built without `NewRRule`, can give a rule that never ends. To change a
-  rule, edit a `Clone`'s options and pass them to `NewRRule`.
+  rule, edit a `Clone`'s options and pass them to `NewRRule`. If those options'
+  `Dtstart` is zero, set it to `r.GetDTStart()` first, or `NewRRule` uses the
+  current time and the schedule moves.
 - Go 1.16 remains supported. The fuzz-test file requires Go 1.18 or later.
 - External positional `ROption` literals must use keyed fields in v1.9.0. See
   [migration](../MIGRATION.md) for this and the module-path change.
